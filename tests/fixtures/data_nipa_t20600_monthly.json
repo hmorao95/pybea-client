@@ -1,0 +1,82 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "NIPA"
+    },
+    {
+     "ParameterName": "TABLENAME",
+     "ParameterValue": "T20600"
+    },
+    {
+     "ParameterName": "FREQUENCY",
+     "ParameterValue": "M"
+    },
+    {
+     "ParameterName": "YEAR",
+     "ParameterValue": "2024"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Data": [
+    {
+     "TableName": "T20600",
+     "SeriesCode": "A065RC",
+     "LineNumber": "1",
+     "LineDescription": "Personal income",
+     "TimePeriod": "2024M07",
+     "METRIC_NAME": "Current Dollars",
+     "CL_UNIT": "Level",
+     "UNIT_MULT": "6",
+     "DataValue": "24,563,101",
+     "NoteRef": "T20600"
+    },
+    {
+     "TableName": "T20600",
+     "SeriesCode": "A065RC",
+     "LineNumber": "1",
+     "LineDescription": "Personal income",
+     "TimePeriod": "2024M08",
+     "METRIC_NAME": "Current Dollars",
+     "CL_UNIT": "Level",
+     "UNIT_MULT": "6",
+     "DataValue": "24,621,345",
+     "NoteRef": "T20600"
+    },
+    {
+     "TableName": "T20600",
+     "SeriesCode": "A065RC",
+     "LineNumber": "1",
+     "LineDescription": "Personal income",
+     "TimePeriod": "2024M09",
+     "METRIC_NAME": "Current Dollars",
+     "CL_UNIT": "Level",
+     "UNIT_MULT": "6",
+     "DataValue": "24,688,002",
+     "NoteRef": "T20600"
+    }
+   ],
+   "Notes": [
+    {
+     "NoteRef": "T20600",
+     "NoteText": "Table 2.6. Personal Income and Its Disposition, Monthly [Millions of dollars; months seasonally adjusted at annual rates]"
+    }
+   ]
+  }
+ }
+}

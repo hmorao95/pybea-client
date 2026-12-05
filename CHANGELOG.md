@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com),
+and this project adheres to [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-05
+
+### Added
+
+- `BEA` client for the BEA Data API: `datasets`, `parameters`,
+  `parameter_values`, `parameter_values_filtered` and `get_data`, with
+  helpers `nipa`, `gdp_by_industry`, `regional`, `ita`, `iip`,
+  `intl_serv_trade` and `intl_serv_sta`.
+- Default shape (BEA's columns, a parsed `date`, numeric `DataValue`, a
+  `flag` for markers such as `(D)`, integer `UNIT_MULT`, footnotes in
+  `attrs["notes"]`) and the shared tidy shape (`tidy=True`); polars output.
+- `BEAError` for BEA's error objects, also those sent with HTTP 200.
+- Request limits: `BEA_LIMIT` (100 requests a minute), and rolling 60-second
+  counts of bytes (100 MB) and errors (30) that raise `QuotaExhausted`
+  before a request could trip BEA's lockout.
+- `to_csv`, `to_excel`, `to_parquet`, `to_json`, `update_csv` and
+  `new_observations`.
+- `bea` command line (python-fire), including `bea version` with BEA's
+  notice.
+
+[Unreleased]: https://github.com/hmorao95/bea-api/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hmorao95/bea-api/releases/tag/v0.1.0

@@ -1,0 +1,48 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETPARAMETERVALUESFILTERED"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "REGIONAL"
+    },
+    {
+     "ParameterName": "TARGETPARAMETER",
+     "ParameterValue": "LINECODE"
+    },
+    {
+     "ParameterName": "TABLENAME",
+     "ParameterValue": "SAINC1"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "ParamValue": [
+    {
+     "Key": "1",
+     "Desc": "[SAINC1] Personal income"
+    },
+    {
+     "Key": "2",
+     "Desc": "[SAINC1] Population"
+    },
+    {
+     "Key": "3",
+     "Desc": "[SAINC1] Per capita personal income"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,144 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "REGIONAL"
+    },
+    {
+     "ParameterName": "TABLENAME",
+     "ParameterValue": "CAINC5N"
+    },
+    {
+     "ParameterName": "LINECODE",
+     "ParameterValue": "500"
+    },
+    {
+     "ParameterName": "GEOFIPS",
+     "ParameterValue": "AL"
+    },
+    {
+     "ParameterName": "YEAR",
+     "ParameterValue": "2023,2024"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Statistic": "Construction",
+   "UnitOfMeasure": "Thousands of dollars",
+   "NoteRef": "",
+   "Dimensions": [
+    {
+     "Name": "Code",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "GeoFips",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "GeoName",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "TimePeriod",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "DataValue",
+     "DataType": "numeric",
+     "IsValue": "1"
+    },
+    {
+     "Name": "CL_UNIT",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "UNIT_MULT",
+     "DataType": "numeric",
+     "IsValue": "0"
+    }
+   ],
+   "Data": [
+    {
+     "Code": "CAINC5N-500",
+     "GeoFips": "01001",
+     "GeoName": "Autauga, AL",
+     "TimePeriod": "2023",
+     "CL_UNIT": "Thousands of dollars",
+     "UNIT_MULT": "3",
+     "DataValue": "1,234",
+     "NoteRef": ""
+    },
+    {
+     "Code": "CAINC5N-500",
+     "GeoFips": "01001",
+     "GeoName": "Autauga, AL",
+     "TimePeriod": "2024",
+     "CL_UNIT": "Thousands of dollars",
+     "UNIT_MULT": "3",
+     "DataValue": "(D)",
+     "NoteRef": ""
+    },
+    {
+     "Code": "CAINC5N-500",
+     "GeoFips": "01003",
+     "GeoName": "Baldwin, AL",
+     "TimePeriod": "2023",
+     "CL_UNIT": "Thousands of dollars",
+     "UNIT_MULT": "3",
+     "DataValue": "(NA)",
+     "NoteRef": ""
+    },
+    {
+     "Code": "CAINC5N-500",
+     "GeoFips": "01003",
+     "GeoName": "Baldwin, AL",
+     "TimePeriod": "2024",
+     "CL_UNIT": "Thousands of dollars",
+     "UNIT_MULT": "3",
+     "DataValue": "...",
+     "NoteRef": ""
+    },
+    {
+     "Code": "CAINC5N-500",
+     "GeoFips": "01005",
+     "GeoName": "Barbour, AL",
+     "TimePeriod": "2024",
+     "CL_UNIT": "Thousands of dollars",
+     "UNIT_MULT": "3",
+     "DataValue": "",
+     "NoteRef": ""
+    }
+   ],
+   "Notes": [
+    {
+     "NoteRef": "(D)",
+     "NoteText": "Not shown to avoid disclosure of confidential information; estimates are included in higher-level totals."
+    },
+    {
+     "NoteRef": "(NA)",
+     "NoteText": "Not available."
+    }
+   ]
+  }
+ }
+}

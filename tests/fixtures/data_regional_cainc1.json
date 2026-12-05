@@ -1,0 +1,140 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "REGIONAL"
+    },
+    {
+     "ParameterName": "TABLENAME",
+     "ParameterValue": "CAINC1"
+    },
+    {
+     "ParameterName": "LINECODE",
+     "ParameterValue": "3"
+    },
+    {
+     "ParameterName": "GEOFIPS",
+     "ParameterValue": "DE"
+    },
+    {
+     "ParameterName": "YEAR",
+     "ParameterValue": "2014"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Statistic": "Per capita personal income",
+   "UnitOfMeasure": "Dollars",
+   "PublicTable": "CAINC1 County personal income summary: personal income, population, per capita personal income",
+   "UTCProductionTime": "2026-03-25T19:25:39.113",
+   "NoteRef": "2",
+   "Dimensions": [
+    {
+     "Name": "Code",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "GeoFips",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "GeoName",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "TimePeriod",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "DataValue",
+     "DataType": "numeric",
+     "IsValue": "1"
+    },
+    {
+     "Name": "CL_UNIT",
+     "DataType": "string",
+     "IsValue": "0"
+    },
+    {
+     "Name": "UNIT_MULT",
+     "DataType": "numeric",
+     "IsValue": "0"
+    }
+   ],
+   "Data": [
+    {
+     "Code": "CAINC1-3",
+     "GeoFips": "10000",
+     "GeoName": "Delaware",
+     "TimePeriod": "2014",
+     "CL_UNIT": "Dollars",
+     "UNIT_MULT": "0",
+     "DataValue": "45359",
+     "NoteRef": "2"
+    },
+    {
+     "Code": "CAINC1-3",
+     "GeoFips": "10001",
+     "GeoName": "Kent",
+     "TimePeriod": "2014",
+     "CL_UNIT": "Dollars",
+     "UNIT_MULT": "0",
+     "DataValue": "37285",
+     "NoteRef": "2"
+    },
+    {
+     "Code": "CAINC1-3",
+     "GeoFips": "10003",
+     "GeoName": "New Castle",
+     "TimePeriod": "2014",
+     "CL_UNIT": "Dollars",
+     "UNIT_MULT": "0",
+     "DataValue": "48080",
+     "NoteRef": "2"
+    },
+    {
+     "Code": "CAINC1-3",
+     "GeoFips": "10005",
+     "GeoName": "Sussex",
+     "TimePeriod": "2014",
+     "CL_UNIT": "Dollars",
+     "UNIT_MULT": "0",
+     "DataValue": "44738",
+     "NoteRef": "2"
+    }
+   ],
+   "Notes": [
+    {
+     "NoteRef": "2",
+     "NoteText": "Per capita personal income is total personal income divided by total midyear population."
+    },
+    {
+     "NoteRef": "Note.",
+     "NoteText": "All dollar estimates are in thousands of current dollars (not adjusted for inflation)."
+    },
+    {
+     "NoteRef": " ",
+     "NoteText": "Last updated: February 5, 2026-- new statistics for 2024; revised statistics for 2020-2023."
+    }
+   ]
+  }
+ }
+}
