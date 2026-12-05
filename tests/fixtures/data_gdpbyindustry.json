@@ -1,0 +1,94 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "GDPBYINDUSTRY"
+    },
+    {
+     "ParameterName": "TABLEID",
+     "ParameterValue": "1"
+    },
+    {
+     "ParameterName": "FREQUENCY",
+     "ParameterValue": "A,Q"
+    },
+    {
+     "ParameterName": "YEAR",
+     "ParameterValue": "2024"
+    },
+    {
+     "ParameterName": "INDUSTRY",
+     "ParameterValue": "11,GDP"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": [
+   {
+    "Statistic": "Value Added by Industry",
+    "UTCProductionTime": "2026-10-01T12:00:00.000",
+    "Data": [
+     {
+      "TableID": "1",
+      "Frequency": "A",
+      "Year": "2024",
+      "Quarter": "2024",
+      "Industry": "11",
+      "IndustrYDescription": "Agriculture, forestry, fishing, and hunting",
+      "DataValue": "231.6",
+      "NoteRef": "1"
+     },
+     {
+      "TableID": "1",
+      "Frequency": "Q",
+      "Year": "2024",
+      "Quarter": "I",
+      "Industry": "11",
+      "IndustrYDescription": "Agriculture, forestry, fishing, and hunting",
+      "DataValue": "228.0",
+      "NoteRef": "1"
+     },
+     {
+      "TableID": "1",
+      "Frequency": "Q",
+      "Year": "2024",
+      "Quarter": "II",
+      "Industry": "11",
+      "IndustrYDescription": "Agriculture, forestry, fishing, and hunting",
+      "DataValue": "230.4",
+      "NoteRef": "1"
+     },
+     {
+      "TableID": "1",
+      "Frequency": "A",
+      "Year": "2024",
+      "Quarter": "2024",
+      "Industry": "GDP",
+      "IndustrYDescription": "Gross domestic product",
+      "DataValue": "29,184.9",
+      "NoteRef": "1"
+     }
+    ],
+    "Notes": [
+     {
+      "NoteRef": "1",
+      "NoteText": "Table 1 - Value Added by Industry [Billions of dollars]"
+     }
+    ]
+   }
+  ]
+ }
+}

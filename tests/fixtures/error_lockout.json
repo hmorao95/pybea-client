@@ -1,0 +1,26 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATASETLIST"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Error": {
+    "APIErrorCode": "7",
+    "APIErrorDescription": "Request Denied - exceeded Requests per minute quota."
+   }
+  }
+ }
+}

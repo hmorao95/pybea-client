@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: "bea-api"
+abstract: >-
+  A small Python wrapper for the U.S. Bureau of Economic Analysis (BEA) Data
+  API (NIPA, GDP by industry, regional accounts, international transactions,
+  investment position and trade in services) that returns tidy pandas or
+  polars DataFrames and keeps within BEA's per-minute limits.
+type: software
+authors:
+  - family-names: "Morão"
+    given-names: "Hugo"
+    email: "132693995+hmorao95@users.noreply.github.com"
+version: "0.1.0"
+date-released: "2026-12-05"
+license: MIT
+repository-code: "https://github.com/hmorao95/bea-api"
+url: "https://github.com/hmorao95/bea-api"
+keywords:
+  - bea
+  - national accounts
+  - nipa
+  - gdp
+  - regional accounts
+  - api
+  - python
+references:
+  - type: data
+    title: "U.S. Bureau of Economic Analysis (BEA) Data API"
+    authors:
+      - name: "U.S. Bureau of Economic Analysis"
+    url: "https://apps.bea.gov/api/"
+    notes: "This product uses the Bureau of Economic Analysis (BEA) Data API but is not endorsed or certified by BEA."

@@ -1,0 +1,35 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "GDPBYINDUSTRY"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": [
+   {
+    "Error": {
+     "APIErrorCode": "204",
+     "APIErrorDescription": "Error retrieving GDP by Industry data. ",
+     "ErrorDetail": {
+      "Description": "No data exist for selected criteria"
+     }
+    }
+   }
+  ]
+ }
+}

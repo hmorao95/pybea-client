@@ -1,0 +1,171 @@
+# Agent guide
+
+Instructions for AI coding agents working in this repository. Human contributors
+may find it useful too.
+
+## What this is
+
+`bea-api` is a small, typed Python wrapper for the U.S. Bureau of Economic
+Analysis (BEA) Data API (`https://apps.bea.gov/api/data`). The import package
+is `pybea`, the client class `BEA`, the console script `bea`. It mirrors
+[`eia-api`](https://github.com/hmorao95/eia-api) and
+[`fred-api`](https://github.com/hmorao95/fred-api): one client class, pandas
+DataFrames with an opt-in tidy shape and polars output, CSV/Excel/Parquet/JSON
+export, incremental CSV updates and a python-fire CLI. There is no async
+client (the sibling wrappers built alongside it have none, and BEA asks for
+single-threaded requests).
+
+Layout:
+
+- `src/pybea/`: the package (`core.py` is the whole implementation;
+  `__init__.py` re-exports; `__main__.py` enables `python -m pybea`).
+- `tests/`: network-free pytest suite, plus one test marked `live` (deselected
+  by default, skipped without `BEA_API_KEY`); `tests/fixtures/` holds small
+  answers, described in `tests/fixtures/NOTICE.md`.
+- `docs/`: Sphinx site (PyData theme, MyST).
+- `outputs/`: default destination for CLI extracts (contents gitignored).
+
+Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
+pinned by git tag in `pyproject.toml`: logging and redaction, the throttle and
+`RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
+incremental helpers, the file writer and the Fire helpers. Fix shared bugs
+there, release a tag, then bump the pin here.
+
+What stays here: BEA's methods and datasets, the key handling, the byte and
+error meter, BEA's error objects, value and period parsing, the variable and
+dimension columns of the tidy shape, the incremental keys and the CLI.
+
+## Setup
+
+```bash
+uv sync
+uv run bea --help
+```
+
+`.python-version` pins the local environment to Python 3.12, the oldest version
+that reads `.pth` files as UTF-8. On Windows, 3.10 and 3.11 read them in the
+ANSI code page, so the editable install breaks when the clone's path has
+non-ASCII characters and `import pybea` fails. The supported floor is still
+3.10: CI runs the checks there by setting `UV_PYTHON` for the job. Keep that
+variable.
+
+To test 3.10 or 3.11 locally, use a separate environment with `src` on the
+path, e.g.
+`UV_PROJECT_ENVIRONMENT=$LOCALAPPDATA/Temp/bea-api310 PYTHONPATH=src uv run -p 3.10 pytest`.
+
+The API needs a free UserID (registered by the user, by e-mail, at
+<https://apps.bea.gov/API/signup/>) in the `BEA_API_KEY` environment
+variable; the test suite does not need one (it sets a fake key). Never
+register for a key, never ask a user for theirs, never read `.env` files and
+never print environment variables.
+
+## Quality gate (must pass before every commit)
+
+CI runs exactly these; run them locally first:
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run codespell src tests README.md CHANGELOG.md
+uv run deptry src
+uv run interrogate -c pyproject.toml src tests         # docstring coverage >= 95%
+uv run mypy                                             # strict
+uv run ty check
+uv run pytest                                           # coverage >= 95%; versions agree
+uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
+```
+
+`uv run pytest -m live` runs one smoke test against the real API; it needs
+`BEA_API_KEY` and skips without it. CI does not run it (no key is stored in
+the repository).
+
+Do not weaken the gate to make it pass. Fix the code, or if a rule is genuinely
+wrong for a case, add a narrowly-scoped ignore with a comment explaining why.
+
+## The API, as found
+
+Written on 2026-12-05 without a UserID, from the *BEA API For Data Retrieval
+User Guide* (April 20, 2026) and its dataset appendices. One live request
+was made (2026-12-05, with BEA's placeholder key): `GetDatasetList` with an
+invalid UserID answers **HTTP 200** with error 1 ("Invalid Request - Invalid
+API UserId.") in `Results.Error`, and echoes the key **upper-cased** in
+`Request` (the client registers the key in both cases for redaction).
+Everything else below is from the guide only.
+
+- One endpoint; parameters `UserID`, `method`, `ResultFormat=JSON`, then
+  `DatasetName` and the dataset's parameters. Several values are
+  comma-separated. Names are case-insensitive (BEA echoes them upper-cased).
+- Every answer is `{"BEAAPI": {"Request": {...}, "Results": ...}}`. The
+  `Request` block echoes every parameter, **the UserID included**: the client
+  never returns it. `Results` is one object, except for GDPbyIndustry, whose
+  `Results` is a list of objects (handled by `_results`).
+- Metadata lists: `Results.Dataset`, `Results.Parameter`,
+  `Results.ParamValue` (keys `Key`/`Desc` in the guide's examples; NIPA's
+  `TableName` values may use other keys, so the frames keep whatever comes).
+- Data: `Results.Data` (one object per cell) and `Results.Notes`
+  (`NoteRef`, `NoteText`). `DataValue` is text "formatted with commas" and
+  may be blank; the regional tables use markers such as `(D)` and `(NA)`.
+  `TimePeriod` is `YYYY`, `YYYYQn` or `YYYYMx` (NIPA). GDPbyIndustry's rows
+  carry `Year` and `Quarter` instead (from common knowledge of the API, not
+  the guide); `_labels` builds `2024Q1` from `I`..`IV` or `1`..`4`. Its
+  description column is spelled `IndustrYDescription`.
+- Errors: `Results.Error` with `APIErrorCode`, `APIErrorDescription` and
+  sometimes `ErrorDetail.Description`, often with HTTP 200. `_api_error`
+  also looks under `BEAAPI.Error`. Error 1 is an invalid UserID, 7 the
+  lockout, 34 "GetParameterValuesFiltered not implemented on this dataset",
+  204 a GDP-by-industry retrieval error.
+- Limits (guide pages 4-5): 100 requests, 100 MB and 30 errors per minute per
+  UserID; exceeding any locks the user out (currently one minute) with HTTP
+  429, `Retry-After` (e.g. 59) and error 7.
+
+## Conventions
+
+- **Docstrings**: Google style with typed `Args:` / `Returns:` / `Raises:`;
+  `interrogate` and the ruff `D`/`DOC` rules enforce this.
+- **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
+- **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
+- **HTTP**: every request goes through `BEA._request`, which adds the key,
+  waits on `_BEAThrottle` (the request limit, plus the byte and error meter),
+  retries through wrapkit, counts error answers and raises `BEAError`. Tests
+  put a `FakeSession` underneath it; never hit the network in the default run.
+- **Limits**: `BEA_LIMIT` is the only request limit; the per-minute byte and
+  error limits are counted by `_Meter` (shared per host, like the throttle)
+  through a `requests` response hook, so retried attempts count too. An HTTP
+  error status is counted by the hook; a BEA error object in an HTTP 200
+  answer by `_request`. Do not count an answer twice.
+- **Secrets**: the key travels as the `UserID` query parameter. Log lines use
+  `loggable(params, _KEY_PARAMS)`; `RedactFilter(_KEY_PARAMS)` on the package
+  and HTTP loggers masks it as a safety net; transport errors are re-raised
+  (same type) with the key masked and `from None`; BEA error messages and
+  non-JSON snippets are redacted; `repr(BEA())` only says whether a key is
+  set. Tests cover each of these; keep them.
+- **No response cache**: nothing is stored on disk; every call goes to the
+  API. The only memo is the per-client, in-memory metadata (`_memo`).
+- **Terms**: keep BEA's notice verbatim in the README (`## Data and terms`),
+  the docs index, the `_Cli` docstring (`bea --help`) and `bea version`; a
+  test checks it.
+- **Imports**: this package never imports fire directly; wrapkit's CLI helpers
+  import it lazily.
+
+## Tests
+
+- `tests/conftest.py` clears wrapkit's shared throttle state and the meters
+  for every test and sets a fake `BEA_API_KEY` except for the live test.
+- `FakeSession` answers from `tests/fixtures` by method and dataset, or from a
+  queue of canned responses, and runs the response hooks. The `clock` fixture
+  fakes `time.monotonic` and the sleeps.
+- CLI tests call `_Cli` methods directly, or drive Fire with
+  `fire.Fire(core._Cli, command=[...])`.
+- Add tests for every new behavior; keep coverage at 95% or more.
+
+## Git and releases
+
+- Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
+  once CI is green.
+- **Commit as the repo owner.** Do not skip hooks or bypass signing.
+- **Releasing** (SemVer): move the `[Unreleased]` changelog items under a new
+  version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
+  citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
+  `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
+- Releases are GitHub releases only: the package is not on PyPI (it depends on
+  wrapkit by git tag). `.github/workflows/publish.yml` runs only by hand.

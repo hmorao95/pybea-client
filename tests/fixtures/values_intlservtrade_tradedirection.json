@@ -1,0 +1,48 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETPARAMETERVALUES"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "INTLSERVTRADE"
+    },
+    {
+     "ParameterName": "PARAMETERNAME",
+     "ParameterValue": "TRADEDIRECTION"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "ParamValue": [
+    {
+     "Key": "Balance",
+     "Desc": "Balance"
+    },
+    {
+     "Key": "Exports",
+     "Desc": "Exports"
+    },
+    {
+     "Key": "Imports",
+     "Desc": "Imports"
+    },
+    {
+     "Key": "SupplementalIns",
+     "Desc": "Supplemental detail on insurance transactions"
+    }
+   ]
+  }
+ }
+}

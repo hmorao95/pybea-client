@@ -1,0 +1,89 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATA"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "ITA"
+    },
+    {
+     "ParameterName": "INDICATOR",
+     "ParameterValue": "BALGDS"
+    },
+    {
+     "ParameterName": "AREAORCOUNTRY",
+     "ParameterValue": "CHINA"
+    },
+    {
+     "ParameterName": "FREQUENCY",
+     "ParameterValue": "A"
+    },
+    {
+     "ParameterName": "YEAR",
+     "ParameterValue": "2011,2012,2013"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Data": [
+    {
+     "Indicator": "BalGds",
+     "AreaOrCountry": "China",
+     "Frequency": "A",
+     "Year": "2011",
+     "TimeSeriesId": "TSI_ItaBalGds_China_A",
+     "TimeSeriesDescription": "Balance on goods; U.S. and China",
+     "TimePeriod": "2011",
+     "CL_UNIT": "USD",
+     "UNIT_MULT": "6",
+     "DataValue": "-295,250",
+     "NoteRef": "1"
+    },
+    {
+     "Indicator": "BalGds",
+     "AreaOrCountry": "China",
+     "Frequency": "A",
+     "Year": "2012",
+     "TimeSeriesId": "TSI_ItaBalGds_China_A",
+     "TimeSeriesDescription": "Balance on goods; U.S. and China",
+     "TimePeriod": "2012",
+     "CL_UNIT": "USD",
+     "UNIT_MULT": "6",
+     "DataValue": "-315,102",
+     "NoteRef": ""
+    },
+    {
+     "Indicator": "BalGds",
+     "AreaOrCountry": "China",
+     "Frequency": "A",
+     "Year": "2013",
+     "TimeSeriesId": "TSI_ItaBalGds_China_A",
+     "TimeSeriesDescription": "Balance on goods; U.S. and China",
+     "TimePeriod": "2013",
+     "CL_UNIT": "USD",
+     "UNIT_MULT": "6",
+     "DataValue": "",
+     "NoteRef": ""
+    }
+   ],
+   "Notes": [
+    {
+     "NoteRef": "1",
+     "NoteText": "Data are on a balance of payments basis."
+    }
+   ]
+  }
+ }
+}

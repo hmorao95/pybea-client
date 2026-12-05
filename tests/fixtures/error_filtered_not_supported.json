@@ -1,0 +1,42 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "Your-36Character-Key"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETPARAMETERVALUESFILTERED"
+    },
+    {
+     "ParameterName": "DATASETNAME",
+     "ParameterValue": "NIPA"
+    },
+    {
+     "ParameterName": "TARGETPARAMETER",
+     "ParameterValue": "YEAR"
+    },
+    {
+     "ParameterName": "TABLENAME",
+     "ParameterValue": "T10101"
+    },
+    {
+     "ParameterName": "FREQUENCY",
+     "ParameterValue": "Q"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Error": {
+    "APIErrorCode": "34",
+    "APIErrorDescription": "The GetParameterValuesFiltered method has not been implemented on this dataset (coming soon)."
+   }
+  }
+ }
+}

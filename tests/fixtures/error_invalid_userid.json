@@ -1,0 +1,26 @@
+{
+ "BEAAPI": {
+  "Request": {
+   "RequestParam": [
+    {
+     "ParameterName": "USERID",
+     "ParameterValue": "X"
+    },
+    {
+     "ParameterName": "METHOD",
+     "ParameterValue": "GETDATASETLIST"
+    },
+    {
+     "ParameterName": "RESULTFORMAT",
+     "ParameterValue": "JSON"
+    }
+   ]
+  },
+  "Results": {
+   "Error": {
+    "APIErrorCode": "1",
+    "APIErrorDescription": "Invalid Request - Invalid API UserId."
+   }
+  }
+ }
+}
