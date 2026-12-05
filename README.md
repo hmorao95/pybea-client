@@ -1,7 +1,7 @@
 # bea-api
 
 [![CI](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
@@ -49,7 +49,7 @@ pip install git+https://github.com/hmorao95/bea-api.git
 pip install "bea-api[polars] @ git+https://github.com/hmorao95/bea-api.git"
 ```
 
-Requires Python 3.10 or newer. In a clone, `uv sync` installs everything and
+Requires Python 3.12 or newer. In a clone, `uv sync` installs everything and
 `uv run bea --help` runs the command line.
 
 ## Usage from Python
@@ -242,7 +242,7 @@ See [CHANGELOG.md](CHANGELOG.md).
 If you use this wrapper in your work, please cite it (see
 [CITATION.cff](CITATION.cff)):
 
-> Morão, H. (2026). *bea-api* (v0.1.0) [Software].
+> Morão, H. (2026). *bea-api* (v0.2.0) [Software].
 > https://github.com/hmorao95/bea-api
 
 Credit the data as set out in [Data and terms](#data-and-terms).
