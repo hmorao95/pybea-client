@@ -26,10 +26,10 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-pinned by git tag in `pyproject.toml`: logging and redaction, the throttle and
+a PyPI dependency (`wrapkit>=0.4,<0.5`): logging and redaction, the throttle and
 `RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
 incremental helpers, the file writer and the Fire helpers. Fix shared bugs
-there, release a tag, then bump the pin here.
+there, release it to PyPI, then bump the requirement here.
 
 What stays here: BEA's methods and datasets, the key handling, the byte and
 error meter, BEA's error objects, value and period parsing, the variable and
@@ -160,5 +160,6 @@ Everything else below is from the guide only.
   version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases are GitHub releases only: the package is not on PyPI (it depends on
-  wrapkit by git tag). `.github/workflows/publish.yml` runs only by hand.
+- The package is on PyPI as `bea-api`. Publishing a GitHub release runs
+  `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
+  tag, `pyproject.toml` and `CITATION.cff` agree and uploads the build.
