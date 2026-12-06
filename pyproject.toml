@@ -1,5 +1,5 @@
 [project]
-name = "bea-api"
+name = "pybea-client"
 version = "0.2.0"
 description = "Python wrapper for the U.S. Bureau of Economic Analysis (BEA) Data API: NIPA, GDP by industry, regional, international transactions, investment position and services trade data as tidy pandas or polars DataFrames."
 readme = "README.md"
@@ -28,10 +28,10 @@ dependencies = [
 polars = ["polars>=1.0"]
 
 [project.urls]
-Homepage = "https://github.com/hmorao95/bea-api"
-Repository = "https://github.com/hmorao95/bea-api"
-Changelog = "https://github.com/hmorao95/bea-api/blob/main/CHANGELOG.md"
-Issues = "https://github.com/hmorao95/bea-api/issues"
+Homepage = "https://github.com/hmorao95/pybea-client"
+Repository = "https://github.com/hmorao95/pybea-client"
+Changelog = "https://github.com/hmorao95/pybea-client/blob/main/CHANGELOG.md"
+Issues = "https://github.com/hmorao95/pybea-client/issues"
 "Data source" = "https://apps.bea.gov/api/"
 
 [project.scripts]

@@ -1,6 +1,6 @@
-# bea-api
+# pybea-client
 
-[![CI](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml)
+[![CI](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -41,9 +41,9 @@ and `repr`.
 ## Install
 
 ```bash
-uv add bea-api        # or: pip install bea-api
+uv add pybea-client        # or: pip install pybea-client
 # with polars output:
-uv add "bea-api[polars]"        # or: pip install "bea-api[polars]"
+uv add "pybea-client[polars]"        # or: pip install "pybea-client[polars]"
 ```
 
 The import name is `pybea`. Requires Python 3.12 or newer. After `uv add`,
@@ -130,7 +130,7 @@ carry them). Rows are sorted by the dimensions, then `date`.
 
 ### Polars
 
-Pass `as_polars=True` for a polars DataFrame (`pip install "bea-api[polars]"`).
+Pass `as_polars=True` for a polars DataFrame (`pip install "pybea-client[polars]"`).
 
 ## Command line
 
@@ -239,8 +239,8 @@ See `CHANGELOG.md` in the source distribution.
 If you use this wrapper in your work, please cite it (see
 `CITATION.cff` in the source distribution):
 
-> Morão, H. (2026). *bea-api* (v0.2.0) [Software].
-> https://github.com/hmorao95/bea-api
+> Morão, H. (2026). *pybea-client* (v0.2.0) [Software].
+> https://github.com/hmorao95/pybea-client
 
 Credit the data as set out in Data and terms.
 
@@ -275,6 +275,6 @@ request limits.
 
 The test fixtures are small BEA answers (some taken from BEA's user guide,
 some built in its documented shape); see
-[tests/fixtures/NOTICE.md](https://github.com/hmorao95/bea-api/blob/main/tests/fixtures/NOTICE.md).
+[tests/fixtures/NOTICE.md](https://github.com/hmorao95/pybea-client/blob/main/tests/fixtures/NOTICE.md).
 
 This project is not affiliated with or endorsed by BEA.

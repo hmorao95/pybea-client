@@ -167,7 +167,9 @@ _SIGNUP_URL = "https://apps.bea.gov/API/signup/"
 # The query parameter that carries the key, in the spellings a URL may use.
 _KEY_PARAMS = ("UserID", "USERID", "UserId", "userid", "userID")
 
-_USER_AGENT = user_agent("bea-api", "0.1", "https://github.com/hmorao95/bea-api")
+_USER_AGENT = user_agent(
+    "pybea-client", "0.1", "https://github.com/hmorao95/pybea-client"
+)
 
 # APIErrorCode of a locked-out user ("Request Denied - exceeded Requests per
 # minute quota").
@@ -790,7 +792,7 @@ def _finish(
     """
     if tidy:
         frame = _to_tidy(frame, dataset)
-    return _to_polars(frame, "bea-api") if as_polars else frame
+    return _to_polars(frame, "pybea-client") if as_polars else frame
 
 
 def _redacted(exc: requests.RequestException) -> requests.RequestException:
@@ -1823,7 +1825,7 @@ def _version() -> str:
         str: The version, or ``unknown`` when the package is not installed.
     """
     try:
-        return metadata.version("bea-api")
+        return metadata.version("pybea-client")
     except metadata.PackageNotFoundError:  # pragma: no cover - run from a checkout
         return "unknown"
 
@@ -1847,7 +1849,7 @@ def _emit(frame: pd.DataFrame, out: str | None) -> str:
 
 class _Cli:
     """
-    Command line for the BEA Data API (bea-api).
+    Command line for the BEA Data API (pybea-client).
 
     This product uses the Bureau of Economic Analysis (BEA) Data API but is
     not endorsed or certified by BEA.
@@ -1887,7 +1889,7 @@ class _Cli:
         Returns:
             str: The version line and the notice.
         """
-        return f"bea-api {_version()}\n{NOTICE}"
+        return f"pybea-client {_version()}\n{NOTICE}"
 
     def datasets(self, out: str | None = None) -> str:
         """

@@ -1,15 +1,15 @@
-"""Sphinx configuration for the bea-api documentation site."""
+"""Sphinx configuration for the pybea-client documentation site."""
 
 from __future__ import annotations
 
 from importlib import metadata
 
-project = "bea-api"
+project = "pybea-client"
 author = "Hugo Morão"
 copyright = "2026, Hugo Morão"  # noqa: A001 - Sphinx requires this global name
 
 try:
-    release = metadata.version("bea-api")
+    release = metadata.version("pybea-client")
 except metadata.PackageNotFoundError:  # pragma: no cover - not installed
     release = "0.0.0"
 version = release
@@ -38,8 +38,8 @@ intersphinx_mapping = {
 }
 
 html_theme = "pydata_sphinx_theme"
-html_title = "bea-api"
+html_title = "pybea-client"
 html_theme_options = {
-    "github_url": "https://github.com/hmorao95/bea-api",
+    "github_url": "https://github.com/hmorao95/pybea-client",
     "navigation_with_keys": True,
 }
