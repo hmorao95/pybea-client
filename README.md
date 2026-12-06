@@ -1,12 +1,13 @@
-# bea-api
+# pybea-client
 
-[![CI](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/bea-api/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pybea-client.svg)](https://pypi.org/project/pybea-client/)
+[![CI](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
-[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](CHANGELOG.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
 A small, typed Python wrapper for the U.S. Bureau of Economic Analysis (BEA)
 [Data API](https://apps.bea.gov/api/): the National Income and Product
@@ -28,7 +29,7 @@ endorsed or certified by BEA.
 - Turns BEA's error objects (sent in the JSON body, sometimes with HTTP 200)
   into a clear `BEAError`.
 - Keeps within BEA's per-minute limits on requests, data and errors, so a
-  script never trips BEA's lockout (see [Request limits](#request-limits)).
+  script never trips BEA's lockout (see Request limits).
 - Exports to CSV, Excel, Parquet or JSON, and keeps a long CSV current with
   new and revised rows. Stores nothing on disk by itself.
 
@@ -40,16 +41,13 @@ and `repr`.
 
 ## Install
 
-The package is on GitHub only (it depends on
-[wrapkit](https://github.com/hmorao95/wrapkit) by git tag):
-
 ```bash
-pip install git+https://github.com/hmorao95/bea-api.git
+uv add pybea-client        # or: pip install pybea-client
 # with polars output:
-pip install "bea-api[polars] @ git+https://github.com/hmorao95/bea-api.git"
+uv add "pybea-client[polars]"        # or: pip install "pybea-client[polars]"
 ```
 
-Requires Python 3.12 or newer. In a clone, `uv sync` installs everything and
+The import name is `pybea`. Requires Python 3.12 or newer. After `uv add`,
 `uv run bea --help` runs the command line.
 
 ## Usage from Python
@@ -133,7 +131,7 @@ carry them). Rows are sorted by the dimensions, then `date`.
 
 ### Polars
 
-Pass `as_polars=True` for a polars DataFrame (`pip install "bea-api[polars]"`).
+Pass `as_polars=True` for a polars DataFrame (`pip install "pybea-client[polars]"`).
 
 ## Command line
 
@@ -231,21 +229,21 @@ uv run pytest -m live            # one real request; needs BEA_API_KEY
 uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 ```
 
-See [AGENTS.md](AGENTS.md) for the conventions.
+See `AGENTS.md` in the source repository for the conventions.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md).
+See `CHANGELOG.md` in the source distribution.
 
 ## Citation
 
 If you use this wrapper in your work, please cite it (see
-[CITATION.cff](CITATION.cff)):
+`CITATION.cff` in the source distribution):
 
-> Morão, H. (2026). *bea-api* (v0.2.0) [Software].
-> https://github.com/hmorao95/bea-api
+> Morão, H. (2026). *pybea-client* (v0.2.0) [Software].
+> https://github.com/hmorao95/pybea-client
 
-Credit the data as set out in [Data and terms](#data-and-terms).
+Credit the data as set out in Data and terms.
 
 ## Data and terms
 
@@ -278,6 +276,6 @@ request limits.
 
 The test fixtures are small BEA answers (some taken from BEA's user guide,
 some built in its documented shape); see
-[tests/fixtures/NOTICE.md](https://github.com/hmorao95/bea-api/blob/main/tests/fixtures/NOTICE.md).
+[tests/fixtures/NOTICE.md](https://github.com/hmorao95/pybea-client/blob/main/tests/fixtures/NOTICE.md).
 
 This project is not affiliated with or endorsed by BEA.

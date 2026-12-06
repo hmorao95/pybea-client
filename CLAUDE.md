@@ -16,3 +16,5 @@ Key reminders for this repo:
 - Run the full quality gate before committing (see AGENTS.md).
 - Branch, open a PR, squash-merge when CI is green. Commit as the repository
   owner.
+- Citation and data terms: keep `CITATION.cff`, the README citation and the README
+  "Data and terms" section up to date; commit or ship nothing that BEA's terms forbid redistributing.

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
-title: "bea-api"
+title: "pybea-client"
 abstract: >-
   A small Python wrapper for the U.S. Bureau of Economic Analysis (BEA) Data
   API (NIPA, GDP by industry, regional accounts, international transactions,
@@ -14,8 +14,8 @@ authors:
 version: "0.2.0"
 date-released: "2026-12-05"
 license: MIT
-repository-code: "https://github.com/hmorao95/bea-api"
-url: "https://github.com/hmorao95/bea-api"
+repository-code: "https://github.com/hmorao95/pybea-client"
+url: "https://github.com/hmorao95/pybea-client"
 keywords:
   - bea
   - national accounts

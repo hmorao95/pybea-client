@@ -5,7 +5,7 @@ may find it useful too.
 
 ## What this is
 
-`bea-api` is a small, typed Python wrapper for the U.S. Bureau of Economic
+`pybea-client` is a small, typed Python wrapper for the U.S. Bureau of Economic
 Analysis (BEA) Data API (`https://apps.bea.gov/api/data`). The import package
 is `pybea`, the client class `BEA`, the console script `bea`. It mirrors
 [`eia-api`](https://github.com/hmorao95/eia-api) and
@@ -26,10 +26,10 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-pinned by git tag in `pyproject.toml`: logging and redaction, the throttle and
+a PyPI dependency (`wrapkit>=0.4,<0.5`): logging and redaction, the throttle and
 `RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
 incremental helpers, the file writer and the Fire helpers. Fix shared bugs
-there, release a tag, then bump the pin here.
+there, release it to PyPI, then bump the requirement here.
 
 What stays here: BEA's methods and datasets, the key handling, the byte and
 error meter, BEA's error objects, value and period parsing, the variable and
@@ -151,6 +151,15 @@ Everything else below is from the guide only.
   `fire.Fire(core._Cli, command=[...])`.
 - Add tests for every new behavior; keep coverage at 95% or more.
 
+## Citation and data terms
+
+Keep `CITATION.cff` and the README citation in step with each release (the
+author e-mail is the GitHub no-reply address), and keep the README "Data and
+terms" section true: the MIT License covers the code only, BEA's public-domain
+terms, the required non-endorsement notice and the credit line are stated, and
+nothing that BEA's terms forbid redistributing is committed or shipped in the
+package.
+
 ## Git and releases
 
 - Work on a branch (`feature/…`, `fix/…`, `chore/…`), open a PR, and squash-merge
@@ -160,5 +169,6 @@ Everything else below is from the guide only.
   version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
   citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
   `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- Releases are GitHub releases only: the package is not on PyPI (it depends on
-  wrapkit by git tag). `.github/workflows/publish.yml` runs only by hand.
+- The package is on PyPI as `pybea-client`. Publishing a GitHub release runs
+  `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
+  tag, `pyproject.toml` and `CITATION.cff` agree and uploads the build.

@@ -1,4 +1,4 @@
-# bea-api
+# pybea-client
 
 A small, typed Python wrapper for the U.S. Bureau of Economic Analysis (BEA)
 Data API: NIPA, GDP by industry, the regional accounts, international

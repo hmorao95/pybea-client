@@ -200,7 +200,7 @@ def test_pyproject_citation_and_readme_versions_agree() -> None:
     """pyproject.toml, CITATION.cff and the README citation carry one version."""
     pyproject = _file_version(ROOT / "pyproject.toml", r'^version = "([^"]+)"')
     citation = _file_version(ROOT / "CITATION.cff", r'^version:\s*"?([^"\s]+)"?')
-    readme = _file_version(ROOT / "README.md", r"\*bea-api\* \(v([^)]+)\)")
+    readme = _file_version(ROOT / "README.md", r"\*pybea-client\* \(v([^)]+)\)")
     assert pyproject == citation == readme
 
 
@@ -729,7 +729,7 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
 def test_cli_version_shows_notice(cli: core._Cli) -> None:
     """``bea version`` prints the version and BEA's notice."""
     text = cli.version()
-    assert text.startswith("bea-api ")
+    assert text.startswith("pybea-client ")
     assert core.NOTICE in text
 
 
