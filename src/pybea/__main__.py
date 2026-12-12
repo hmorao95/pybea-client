@@ -1,14 +1,10 @@
 """
-Module entry point enabling ``python -m pybea``.
+Run the command-line interface as ``python -m pybea``.
 
-Running the package as a module delegates to :func:`pybea.core.main`, which
-launches the Fire-generated command-line interface, the same as the ``bea``
-console script.
+The ``bea`` console script runs the same :func:`pybea.cli.cli`.
 """
 
-from __future__ import annotations
-
-from pybea.core import main
+from pybea.cli import cli
 
 if __name__ == "__main__":
-    main()
+    cli()

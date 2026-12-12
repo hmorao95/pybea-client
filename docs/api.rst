@@ -1,50 +1,70 @@
 API reference
 =============
 
-Client
-------
+Every name below is also importable from :mod:`pybea` itself
+(``from pybea import BEA``).
 
-.. autoclass:: pybea.BEA
+Client (``pybea.client``)
+-------------------------
+
+.. autoclass:: pybea.client.BEA
    :members:
    :show-inheritance:
 
-.. autoexception:: pybea.BEAError
+Errors (``pybea.exceptions``)
+-----------------------------
 
-.. autoexception:: pybea.QuotaExhausted
+.. autoexception:: pybea.exceptions.BEAError
+
+.. autoexception:: pybea.exceptions.QuotaExhausted
 
 Limits
 ------
 
-.. data:: pybea.BEA_LIMIT
+.. data:: pybea.client.BEA_LIMIT
 
    The request limit, 100 requests a minute per UserID (a wrapkit
    ``RateLimit``; ``pybea.RATE_LIMIT`` is the same object). Source: BEA API
    For Data Retrieval User Guide, April 20, 2026, pages 4-5.
 
-.. data:: pybea.MAX_BYTES_PER_MINUTE
+.. data:: pybea.client.MAX_BYTES_PER_MINUTE
 
    100 MB (counted as 10^8 bytes) of data per UserID in any 60 seconds.
 
-.. data:: pybea.MAX_ERRORS_PER_MINUTE
+.. data:: pybea.client.MAX_ERRORS_PER_MINUTE
 
    30 errors per UserID in any 60 seconds.
 
 Constants
 ---------
 
-.. data:: pybea.BASE_URL
+.. data:: pybea.client.BASE_URL
 
    The one endpoint, ``https://apps.bea.gov/api/data``.
 
-.. data:: pybea.DATASETS
+.. data:: pybea.query.DATASETS
 
    The datasets the API offers, spelled as BEA spells them.
 
-.. data:: pybea.NOTICE
+.. data:: pybea.client.NOTICE
 
    The notice BEA's API terms of service ask applications to display.
 
-Command line
-------------
+Helper modules
+--------------
 
-.. autofunction:: pybea.main
+These modules hold the client's pure helpers (no HTTP); their functions are
+private.
+
+.. automodule:: pybea.query
+
+.. automodule:: pybea.parsing
+
+.. automodule:: pybea.frames
+
+Command line (``pybea.cli``)
+----------------------------
+
+.. autofunction:: pybea.cli.cli
+
+.. autofunction:: pybea.cli.main

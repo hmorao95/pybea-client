@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`BEA`, the limits and the meter), `exceptions.py` (`BEAError`), `query.py` (`DATASETS`, dataset names and parameters), `parsing.py` (BEA's answers), `frames.py` (values, periods and the tidy shape) and `cli.py` (the Fire CLI). The console script now targets `pybea.cli:cli`, and `pybea.__version__` gives the version. Public imports from `pybea` and the `bea` command are unchanged.
 - Renamed to `pybea-client` (was `bea-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
 - Published to PyPI as `pybea-client`; wrapkit now comes from PyPI.
 - **Breaking:** Python 3.12 is now the minimum supported version (3.10 reached

@@ -1,207 +1,25 @@
-"""Unit tests for :mod:`pybea`.
+"""Tests for :mod:`pybea.client`, on a fake session (never the network).
 
-The tests never touch the network. A fake ``requests`` session answers from the
-JSON files in ``tests/fixtures`` (see ``tests/fixtures/NOTICE.md``), runs the
-response hooks the client passes (so the byte and error meter sees every
-attempt) and records each request's parameters. One test marked ``live`` hits
-the real API; it is deselected by default and skips without ``BEA_API_KEY``.
+A fake ``requests`` session answers from the JSON files in ``tests/fixtures``
+(see ``tests/fixtures/NOTICE.md``), runs the response hooks the client passes
+(so the byte and error meter sees every attempt) and records each request's
+parameters.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-import os
-import re
-import time
 from pathlib import Path
 from typing import Any
 
-import fire
 import pandas as pd
 import pytest
 import requests
 from wrapkit.http import RateLimitError
 
-import pybea
-from pybea import BEA, BEAError, QuotaExhausted, core
-
-FIXTURES = Path(__file__).parent / "fixtures"
-ROOT = Path(__file__).resolve().parents[1]
-KEY = "fake0000-1111-2222-3333-44444444abcd"
-
-
-def _load(name: str) -> dict[str, Any]:
-    """Read one fixture."""
-    data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
-    return data
-
-
-def _route(params: dict[str, str]) -> str:  # ruff: ignore[complex-structure, too-many-return-statements] - one branch per fixture
-    """Pick the fixture for a request."""
-    method = params["method"]
-    dataset = params.get("DatasetName", "")
-    if method == "GetDatasetList":
-        return "datasets.json"
-    if method == "GetParameterList":
-        return "parameters_regional.json"
-    if method == "GetParameterValues":
-        return "values_intlservtrade_tradedirection.json"
-    if method == "GetParameterValuesFiltered":
-        if dataset == "NIPA":
-            return "error_filtered_not_supported.json"
-        return "filtered_regional_linecode.json"
-    if dataset == "NIPA":
-        if params.get("Frequency") == "M":
-            return "data_nipa_t20600_monthly.json"
-        return "data_nipa_t10101.json"
-    if dataset == "Regional":
-        if params.get("TableName") == "CAINC5N":
-            return "data_regional_markers.json"
-        return "data_regional_cainc1.json"
-    if dataset == "ITA":
-        return "data_ita_balgds_china.json"
-    if dataset == "GDPbyIndustry":
-        if params.get("Industry") == "NONE":
-            return "error_gdpbyindustry_detail.json"
-        return "data_gdpbyindustry.json"
-    return "error_invalid_userid.json"
-
-
-def _response(
-    body: bytes | str, status: int = 200, headers: dict[str, str] | None = None
-) -> requests.Response:
-    """Build a real ``requests.Response``."""
-    resp = requests.Response()
-    resp.status_code = status
-    resp._content = body.encode() if isinstance(body, str) else body
-    resp.headers.update(headers or {})
-    resp.url = core.BASE_URL
-    return resp
-
-
-class FakeSession(requests.Session):
-    """A session that answers from fixtures, or from a queue of canned answers."""
-
-    def __init__(self) -> None:
-        """Start with no requests and no queued answers."""
-        super().__init__()
-        self.calls: list[dict[str, str]] = []
-        self.queue: list[requests.Response | Exception] = []
-        self.overrides: dict[str, dict[str, Any]] = {}
-
-    def get(self, url: str | bytes, **kwargs: Any) -> requests.Response:
-        """Answer one GET and run the response hooks, as requests does."""
-        params = dict(kwargs.get("params") or [])
-        self.calls.append(params)
-        if self.queue:
-            item = self.queue.pop(0)
-            if isinstance(item, Exception):
-                raise item
-            resp = item
-        else:
-            name = _route(params)
-            body = self.overrides.get(name) or _load(name)
-            resp = _response(json.dumps(body))
-        for hook in (kwargs.get("hooks") or {}).get("response", []):
-            hook(resp)
-        return resp
-
-
-class _Clock:
-    """A fake monotonic clock whose sleeps advance it and are recorded."""
-
-    def __init__(self) -> None:
-        """Start at an arbitrary time with no sleeps."""
-        self.t = 1000.0
-        self.sleeps: list[float] = []
-
-    def monotonic(self) -> float:
-        """Return the fake time."""
-        return self.t
-
-    def sleep(self, seconds: float) -> None:
-        """Record a sleep and move the clock on."""
-        self.sleeps.append(seconds)
-        self.t += seconds
-
-    async def asleep(self, seconds: float) -> None:
-        """Async twin of :meth:`sleep`."""
-        self.sleep(seconds)
-
-
-@pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
-    """Replace the clock and the sleeps with a recording fake."""
-    fake = _Clock()
-    monkeypatch.setattr(time, "monotonic", fake.monotonic)
-    monkeypatch.setattr(time, "sleep", fake.sleep)
-    monkeypatch.setattr(asyncio, "sleep", fake.asleep)
-    return fake
-
-
-@pytest.fixture
-def session(clock: _Clock) -> FakeSession:
-    """A fake session (with the fake clock, so the throttle never really sleeps)."""
-    return FakeSession()
-
-
-@pytest.fixture
-def bea(session: FakeSession) -> BEA:
-    """A client on the fake session."""
-    return BEA(session=session)
-
-
-@pytest.fixture
-def cli(bea: BEA) -> core._Cli:
-    """A CLI facade on the fake client."""
-    facade = core._Cli()
-    facade._bea = bea
-    return facade
-
-
-# --------------------------------------------------------------------------- #
-# Constants and terms
-# --------------------------------------------------------------------------- #
-def test_limit_constants() -> None:
-    """The request limit is 100 a minute, with its source; bytes and errors too."""
-    assert pybea.BEA_LIMIT is core.BEA_LIMIT is pybea.RATE_LIMIT
-    assert core.BEA_LIMIT.per_minute == 100
-    assert core.BEA_LIMIT.interval == pytest.approx(0.6)
-    assert "bea_web_service_api_user_guide.pdf" in core.BEA_LIMIT.source
-    assert "2026-12-05" in core.BEA_LIMIT.source
-    assert pybea.MAX_BYTES_PER_MINUTE == 100_000_000
-    assert pybea.MAX_ERRORS_PER_MINUTE == 30
-
-
-def test_notice_is_verbatim_everywhere() -> None:
-    """BEA's notice is exported and shown in the README, the CLI help and docs."""
-    notice = (
-        "This product uses the Bureau of Economic Analysis (BEA) Data API but is "
-        "not endorsed or certified by BEA."
-    )
-    assert notice == pybea.NOTICE
-    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-    assert notice in readme
-    assert notice in " ".join((core._Cli.__doc__ or "").split())
-    docs = " ".join((ROOT / "docs" / "index.md").read_text(encoding="utf-8").split())
-    assert notice in docs
-
-
-def _file_version(path: Path, pattern: str) -> str:
-    """Return the first version captured by ``pattern`` in ``path``."""
-    match = re.search(pattern, path.read_text(encoding="utf-8"), re.MULTILINE)
-    assert match is not None, f"no version found in {path}"
-    return match.group(1)
-
-
-def test_pyproject_citation_and_readme_versions_agree() -> None:
-    """pyproject.toml, CITATION.cff and the README citation carry one version."""
-    pyproject = _file_version(ROOT / "pyproject.toml", r'^version = "([^"]+)"')
-    citation = _file_version(ROOT / "CITATION.cff", r'^version:\s*"?([^"\s]+)"?')
-    readme = _file_version(ROOT / "README.md", r"\*pybea-client\* \(v([^)]+)\)")
-    assert pyproject == citation == readme
+from pybea import BEA, BEAError, QuotaExhausted, client, frames, query
+from tests.fakes import KEY, FakeSession, _Clock, _load, _response
 
 
 # --------------------------------------------------------------------------- #
@@ -233,7 +51,7 @@ def test_transport_error_is_retried_and_redacted(
 ) -> None:
     """A dropped connection is retried; the last error is raised with the key masked."""
     session.queue = [
-        requests.ConnectionError(f"failed for {core.BASE_URL}?UserID={KEY}")
+        requests.ConnectionError(f"failed for {client.BASE_URL}?UserID={KEY}")
         for _ in range(5)
     ]
     with pytest.raises(requests.ConnectionError) as info:
@@ -272,7 +90,7 @@ def test_datasets(bea: BEA) -> None:
     frame = bea.datasets()
     assert list(frame.columns) == ["DatasetName", "DatasetDescription"]
     assert "GDPbyIndustry" in set(frame["DatasetName"])
-    assert set(frame["DatasetName"]) == set(core.DATASETS)
+    assert set(frame["DatasetName"]) == set(query.DATASETS)
 
 
 def test_metadata_is_memoised(bea: BEA, session: FakeSession) -> None:
@@ -307,36 +125,6 @@ def test_filtered_not_supported_is_bea_error(bea: BEA) -> None:
         bea.parameter_values_filtered("NIPA", "Year", TableName="T10101")
     assert info.value.code == "34"
     assert info.value.status == 200
-
-
-# --------------------------------------------------------------------------- #
-# Arguments
-# --------------------------------------------------------------------------- #
-def test_param_value_joins_lists() -> None:
-    """Several values are joined with commas."""
-    assert core._param_value([2023, 2024]) == "2023,2024"
-    assert core._param_value(("A", "Q")) == "A,Q"
-    assert core._param_value(range(2020, 2023)) == "2020,2021,2022"
-    assert core._param_value({"Q", "A"}) == "A,Q"
-    assert core._param_value(" T10101 ") == "T10101"
-    assert core._param_value(3) == "3"
-
-
-def test_query_drops_none_and_rejects_reserved() -> None:
-    """None values are left out; the key, method and format cannot be passed."""
-    assert core._query({"Year": None, "TableName": "T10101"}) == [
-        ("TableName", "T10101")
-    ]
-    with pytest.raises(ValueError, match="set by the client"):
-        core._query({"UserID": "x"})
-
-
-def test_dataset_names() -> None:
-    """Known datasets get BEA's spelling; unknown ones pass; empty is an error."""
-    assert core._dataset("gdpbyindustry") == "GDPbyIndustry"
-    assert core._dataset(" NewThing ") == "NewThing"
-    with pytest.raises(ValueError, match="No dataset"):
-        core._dataset(" ")
 
 
 # --------------------------------------------------------------------------- #
@@ -411,7 +199,7 @@ def test_monthly_periods_and_commas(bea: BEA) -> None:
     assert frame["date"].dt.month.tolist() == [7, 8, 9]
     assert frame["DataValue"].iloc[0] == pytest.approx(24563101.0)
     assert frame["UNIT_MULT"].iloc[0] == 6
-    tidy = core._to_tidy(frame, "NIPA")
+    tidy = frames._to_tidy(frame, "NIPA")
     assert tidy["frequency"].unique().tolist() == ["M"]
     assert tidy["unit_mult"].iloc[0] == 6
 
@@ -439,7 +227,7 @@ def test_gdp_by_industry_list_results(bea: BEA, session: FakeSession) -> None:
         pd.Timestamp("2024-01-01"),
     ]
     assert frame["DataValue"].iloc[3] == pytest.approx(29184.9)
-    tidy = core._to_tidy(frame, "GDPbyIndustry")
+    tidy = frames._to_tidy(frame, "GDPbyIndustry")
     assert "industry_description" in tidy.columns
     assert set(tidy["variable"]) == {"1"}
     assert "quarter" not in tidy.columns
@@ -570,14 +358,6 @@ def test_http_error_without_bea_error(bea: BEA, session: FakeSession) -> None:
     with pytest.raises(requests.HTTPError) as info:
         bea.datasets()
     assert KEY not in str(info.value)
-
-
-def test_api_error_ignores_non_errors() -> None:
-    """Answers that are not error objects give None."""
-    assert core._api_error(None) is None
-    assert core._api_error({"BEAAPI": []}) is None
-    assert core._api_error({"BEAAPI": {"Results": {"Data": []}}}) is None
-    assert core._results({"BEAAPI": "x"}) == []
 
 
 # --------------------------------------------------------------------------- #
@@ -721,96 +501,3 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
     session.overrides["data_nipa_t10101.json"] = revised
     assert len(bea.new_observations(have, "NIPA", **args)) == 1
     assert bea.new_observations(have, "NIPA", include_revisions=False, **args).empty
-
-
-# --------------------------------------------------------------------------- #
-# CLI
-# --------------------------------------------------------------------------- #
-def test_cli_version_shows_notice(cli: core._Cli) -> None:
-    """``bea version`` prints the version and BEA's notice."""
-    text = cli.version()
-    assert text.startswith("pybea-client ")
-    assert core.NOTICE in text
-
-
-def test_cli_tables(cli: core._Cli) -> None:
-    """The listing commands print tables."""
-    assert "GDPbyIndustry" in cli.datasets()
-    assert "GeoFips" in cli.parameters("Regional")
-    assert "Exports" in cli.parameter_values("IntlServTrade", "TradeDirection")
-    assert "Population" in cli.parameter_values_filtered(
-        "Regional", "LineCode", {"TableName": "SAINC1"}
-    )
-
-
-def test_cli_data_commands(cli: core._Cli, tmp_path: Path) -> None:
-    """Every data command prints, or writes with --out."""
-    assert "A191RL" in cli.nipa("T10101", "A,Q", 2024)
-    assert "Kent" in cli.regional("CAINC1", 3, "DE", 2014, tidy=True)
-    assert "TSI_ItaBalGds" in cli.ita("BalGds", "China")
-    assert "Agriculture" in cli.gdp_by_industry(1, "A,Q", 2024, "11")
-    assert "A191RL" in cli.get_data("NIPA", {"TableName": "T10101", "Year": 2024})
-    out = tmp_path / "gdp.parquet"
-    assert cli.nipa("T10101", out=str(out)).startswith("Wrote 8 rows")
-    assert out.exists()
-    with pytest.raises(BEAError):
-        cli.iip("FinAssets")
-    with pytest.raises(BEAError):
-        cli.intl_serv_trade("Telecom")
-    with pytest.raises(BEAError):
-        cli.intl_serv_sta("Mofas")
-
-
-def test_cli_update_csv(cli: core._Cli, tmp_path: Path) -> None:
-    """update-csv reports the rows added."""
-    path = tmp_path / "nipa.csv"
-    text = cli.update_csv(str(path), "NIPA", {"TableName": "T10101"}, tidy=True)
-    assert text == f"Wrote 8 new/revised rows -> {path}"
-
-
-def test_cli_keeps_fips_codes_as_text(
-    bea: BEA, session: FakeSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """GeoFips codes with leading zeros reach BEA unchanged."""
-    monkeypatch.setattr(core, "BEA", lambda: bea)
-    core._keep_codes_as_text()
-    fire.Fire(
-        core._Cli,
-        command=[
-            "regional",
-            "CAINC1",
-            "3",
-            "--geo-fips",
-            "01000,01001",
-            "--year",
-            "2014",
-        ],
-    )
-    assert session.calls[0]["GeoFips"] == "01000,01001"
-
-
-def test_main_error_exits_1_without_key(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """An expected error prints a short message and exits 1."""
-    monkeypatch.delenv("BEA_API_KEY")
-    monkeypatch.setattr("sys.argv", ["bea", "datasets"])
-    with pytest.raises(SystemExit) as info:
-        core.main()
-    assert info.value.code == 1
-    assert "No BEA API key" in capsys.readouterr().err
-
-
-# --------------------------------------------------------------------------- #
-# Live
-# --------------------------------------------------------------------------- #
-@pytest.mark.live
-def test_live_smoke() -> None:
-    """One small request to the real API (needs BEA_API_KEY; skipped without it)."""
-    if not os.environ.get("BEA_API_KEY"):
-        pytest.skip("BEA_API_KEY is not set")
-    bea = BEA()
-    frame = bea.nipa("T10101", frequency="A", year=2024, tidy=True)
-    assert not frame.empty
-    assert {"A191RL"} <= set(frame["variable"])
-    assert frame["value"].notna().any()

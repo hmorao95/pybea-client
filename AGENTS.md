@@ -17,11 +17,24 @@ single-threaded requests).
 
 Layout:
 
-- `src/pybea/`: the package (`core.py` is the whole implementation;
-  `__init__.py` re-exports; `__main__.py` enables `python -m pybea`).
-- `tests/`: network-free pytest suite, plus one test marked `live` (deselected
-  by default, skipped without `BEA_API_KEY`); `tests/fixtures/` holds small
-  answers, described in `tests/fixtures/NOTICE.md`.
+- `src/pybea/`: the package.
+  - `__init__.py` re-exports the public names and defines `__version__`.
+  - `client.py`: the `BEA` client, the limits and the byte and error meter;
+    the only module that makes HTTP requests.
+  - `exceptions.py`: `BEAError` (and wrapkit's `QuotaExhausted`, re-exported).
+  - `query.py`: `DATASETS`, dataset names and query parameters.
+  - `parsing.py`: BEA's answers (result objects and error objects).
+  - `frames.py`: values, period labels, dates and the tidy shape.
+  - `cli.py`: the Fire CLI, `main()` and `cli()`, the console-script entry
+    point (`bea = "pybea.cli:cli"`).
+  - `__main__.py` enables `python -m pybea`.
+  `client` may import `exceptions`, `query`, `parsing` and `frames`, never
+  `cli`.
+- `tests/`: network-free pytest suite, one `test_<module>.py` per module,
+  shared fakes in `tests/fakes.py` and fixtures in `tests/conftest.py`; the
+  one test marked `live` is in `test_live.py` (deselected by default, skipped
+  without `BEA_API_KEY`); `tests/fixtures/` holds small answers, described in
+  `tests/fixtures/NOTICE.md`.
 - `docs/`: Sphinx site (PyData theme, MyST).
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
@@ -160,7 +173,7 @@ Everything else below is from the guide only.
   queue of canned responses, and runs the response hooks. The `clock` fixture
   fakes `time.monotonic` and the sleeps.
 - CLI tests call `_Cli` methods directly, or drive Fire with
-  `fire.Fire(core._Cli, command=[...])`.
+  `fire.Fire(cli._Cli, command=[...])`; they patch `pybea.cli.BEA`.
 - Add tests for every new behavior; keep coverage at 95% or more.
 
 ## Citation and data terms
@@ -207,9 +220,10 @@ package.
   once CI is green.
 - **Commit as the repo owner.** Do not skip hooks or bypass signing.
 - **Releasing** (SemVer): move the `[Unreleased]` changelog items under a new
-  version; bump the version in `pyproject.toml`, `CITATION.cff`, the README
-  citation and `uv.lock` (`uv lock`); commit, push, wait for CI; then
-  `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
+  version; bump the version in `pyproject.toml`, `src/pybea/__init__.py`,
+  `CITATION.cff`, the README citation and `uv.lock` (`uv lock`); commit,
+  push, wait for CI; then `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
 - The package is on PyPI as `pybea-client`. Publishing a GitHub release runs
   `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
-  tag, `pyproject.toml` and `CITATION.cff` agree and uploads the build.
+  tag, `pyproject.toml`, `CITATION.cff` and `__version__` agree and uploads
+  the build.

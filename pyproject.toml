@@ -35,7 +35,9 @@ Issues = "https://github.com/hmorao95/pybea-client/issues"
 "Data source" = "https://apps.bea.gov/api/"
 
 [project.scripts]
-bea = "pybea.core:main"
+# cli(), not main() directly: the console-script wrapper passes the entry
+# point's return value to sys.exit; cli() returns None and sets UTF-8 pipes.
+bea = "pybea.cli:cli"
 
 [dependency-groups]
 dev = [
