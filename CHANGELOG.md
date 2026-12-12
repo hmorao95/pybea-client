@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   end of life in October 2026); 3.10 and 3.11 users keep the last release that
   supports them (0.1.0). CI runs on 3.12.
 - Lock refreshed; soupsieve 4.x (security fixes).
+- Maintenance: pre-commit hooks are pinned to commit SHAs and also check
+  `pyproject.toml`, `uv.lock` and the GitHub workflows; `.editorconfig`, a
+  pull-request template and "Writing for human readers" and "Code review"
+  sections in `AGENTS.md` are added. No change to the package.
+
+### Security
+
+- GitHub Actions are pinned to commit SHAs, checkouts no longer keep the
+  token, workflows get a read-only token by default (the Pages deploy job
+  alone can write), and Dependabot waits seven days before proposing a
+  new release.
 
 ## [0.1.0] - 2026-12-05
 

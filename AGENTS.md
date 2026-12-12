@@ -75,6 +75,15 @@ the repository).
 Do not weaken the gate to make it pass. Fix the code, or if a rule is genuinely
 wrong for a case, add a narrowly-scoped ignore with a comment explaining why.
 
+`uvx pre-commit run --all-files` runs the hooks in `.pre-commit-config.yaml`
+(install them once with `uvx pre-commit install`). Besides ruff, codespell,
+mypy and ty, they validate `pyproject.toml` (validate-pyproject), check that
+`uv.lock` matches it (uv-lock) and check the workflows (zizmor, actionlint,
+check-github-workflows). mypy and ty run through `uv run` at the locked
+versions; every other hook is pinned to a commit SHA. Update them with
+`uvx pre-commit autoupdate --freeze`, then set ruff and codespell back to the
+versions in `uv.lock` if it moved them past those.
+
 ## The API, as found
 
 Written on 2026-12-05 without a UserID, from the *BEA API For Data Retrieval
@@ -126,7 +135,8 @@ Everything else below is from the guide only.
   through a `requests` response hook, so retried attempts count too. An HTTP
   error status is counted by the hook; a BEA error object in an HTTP 200
   answer by `_request`. Do not count an answer twice.
-- **Secrets**: the key travels as the `UserID` query parameter. Log lines use
+- **Secrets**: the key travels as the `UserID` query parameter, so treat it as
+  a secret: never log it, print it or write it to a file. Log lines use
   `loggable(params, _KEY_PARAMS)`; `RedactFilter(_KEY_PARAMS)` on the package
   and HTTP loggers masks it as a safety net; transport errors are re-raised
   (same type) with the key masked and `from None`; BEA error messages and
@@ -134,7 +144,9 @@ Everything else below is from the guide only.
   set. Tests cover each of these; keep them.
 - **No response cache**: nothing is stored on disk; every call goes to the
   API. The only memo is the per-client, in-memory metadata (`_memo`).
-- **Terms**: keep BEA's notice verbatim in the README (`## Data and terms`),
+- **Terms**: keep BEA's notice ("This product uses the Bureau of Economic
+  Analysis (BEA) Data API but is not endorsed or certified by BEA.")
+  verbatim in the README (`## Data and terms`),
   the docs index, the `_Cli` docstring (`bea --help`) and `bea version`; a
   test checks it.
 - **Imports**: this package never imports fire directly; wrapkit's CLI helpers
@@ -159,6 +171,35 @@ terms" section true: the MIT License covers the code only, BEA's public-domain
 terms, the required non-endorsement notice and the credit line are stated, and
 nothing that BEA's terms forbid redistributing is committed or shipped in the
 package.
+
+## Writing for human readers
+
+- Code comments, docstrings, docs, changelog entries, commit messages and PR
+  descriptions are read later by someone who was not in the session that
+  produced them. Write them for that reader.
+- Base public text on the final code and on facts you checked. Lead with the
+  behaviour a user sees, or the problem being fixed, then the implementation.
+  Spell functions, files and parameters exactly as the code does.
+- Leave out discarded approaches, intermediate edits, the tools and local
+  commands used, branch or draft status and the session's history, unless the
+  reader needs them to follow the change.
+- A PR description says what changed and why. It does not list the checks CI
+  runs; it does mention what CI cannot show, such as a run against the live
+  API or a decision about the source's data terms.
+- Keep existing comments that are still useful; change them only when the
+  change makes them wrong.
+- Before finishing, reread each text you changed as a reader without the
+  session's context.
+
+## Code review
+
+- Review thoroughly: report bugs, regressions, missing or weak tests, unclear
+  code, needless complexity and departures from this guide.
+- Number the findings and order them from most to least severe. Cite the file
+  and line for each, and say whether it blocks the merge.
+- Review the change itself: leave pre-existing problems in code it does not
+  touch out of it, and do not hold human authors to rules meant only for
+  agents (committing as the repo owner, for example).
 
 ## Git and releases
 
