@@ -2,10 +2,12 @@
 
 [![PyPI](https://img.shields.io/pypi/v/pybea-client.svg)](https://pypi.org/project/pybea-client/)
 [![CI](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml)
+[![Docs](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://img.shields.io/badge/mypy-checked-2a6db2.svg)](https://mypy-lang.org/)
+[![zizmor](https://img.shields.io/badge/%F0%9F%8C%88-zizmor-white?labelColor=white)](https://zizmor.sh/)
 [![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog-orange.svg)](https://keepachangelog.com)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://opensource.org/license/mit)
 
@@ -213,6 +215,57 @@ same `tidy` setting on every run. `new_observations(existing, dataset,
 The library logs to the `pybea` logger and stays silent until a handler is
 attached. Requests go out at `DEBUG` without the key; one line per fetch at
 `INFO`. The key is also masked as `***` in the URLs that `urllib3` logs.
+
+## Layout
+
+<!-- docs-layout-start -->
+
+The package follows the [layout shared by every wrapkit-based
+wrapper](https://github.com/hmorao95/wrapkit#wrapper-layout): `client.py` is
+the only module that makes HTTP requests and `cli.py` holds the command line
+and its entry point `pybea.cli:cli`.
+
+```text
+src/pybea/
+  __init__.py         Public package interface for `pybea`.
+  __main__.py         Run the command-line interface as `python -m pybea`.
+  cli.py              Command-line interface: the `bea` console script and
+                      `python -m pybea`.
+  client.py           Client for the U.S. Bureau of Economic Analysis (BEA)
+                      Data API.
+  exceptions.py       Exceptions raised by `pybea`.
+  frames.py           Turning BEA's data rows into DataFrames (no HTTP).
+  parsing.py          Reading BEA's JSON answers: rows, results and error
+                      objects (no HTTP).
+  query.py            Dataset names and query parameters of the BEA Data API
+                      (no HTTP).
+tests/
+  __init__.py         Tests for pybea (never the network, but for the
+                      live-marked test).
+  conftest.py         Shared pytest fixtures for the whole suite.
+  fakes.py            Fakes shared by the tests: a fixture-backed session and a
+                      recording clock.
+  test_cli.py         Tests for `pybea.cli`: the Fire commands and the entry
+                      point.
+  test_client.py      Tests for `pybea.client`, on a fake session (never the
+                      network).
+  test_exceptions.py  Tests for `pybea.exceptions`.
+  test_frames.py      Tests for `pybea.frames`: values, period labels and
+                      dates.
+  test_init.py        Tests for `pybea` itself: constants, the BEA notice and
+                      the versions.
+  test_live.py        One test against the real BEA API.
+  test_main.py        Tests for `pybea.__main__` (`python -m pybea`).
+  test_parsing.py     Tests for `pybea.parsing`: BEA's answers and error
+                      objects.
+  test_query.py       Tests for `pybea.query`: dataset names and query
+                      parameters.
+  fixtures/           Recorded or synthetic answers; NOTICE.md gives their
+                      source.
+docs/                 Sphinx site.
+```
+
+<!-- docs-layout-end -->
 
 ## Development
 
