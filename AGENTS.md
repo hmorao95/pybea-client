@@ -39,7 +39,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-a PyPI dependency (`wrapkit>=0.4,<0.5`): logging and redaction, the throttle and
+a PyPI dependency (`wrapkit>=0.5,<0.6`): logging and redaction, the throttle and
 `RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
 incremental helpers, the file writer and the Fire helpers. Fix shared bugs
 there, release it to PyPI, then bump the requirement here.

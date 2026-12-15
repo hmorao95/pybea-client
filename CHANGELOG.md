@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   token, workflows get a read-only token by default (the Pages deploy job
   alone can write), and Dependabot waits seven days before proposing a
   new release.
+- wrapkit is now required at `>=0.5,<0.6` (was `>=0.4,<0.5`, locked at
+  0.4.0) for its security fixes. Excel output (`to_excel`, `--out` with
+  an `.xlsx` file) stores API text that starts with `=`, in cells and
+  column names, as text instead of a live formula that ran when the file
+  was opened. The console and `--log-file` handlers mask the API key in
+  records from loggers below `pybea` too. A CLI error outside the expected
+  ones prints its traceback masked and exits 1, instead of reaching
+  Python's own handler, which printed it unmasked.
 
 ## [0.1.0] - 2026-12-05
 
