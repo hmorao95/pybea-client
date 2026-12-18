@@ -6,16 +6,20 @@ import asyncio
 import time
 
 import pytest
-import wrapkit.http
 
 import pybea.client
 from pybea import BEA
 from pybea import cli as cli_module
 from tests.fakes import FakeSession, _Clock
 
+# wrapkit's fixtures (fresh throttle histories, among others).
+pytest_plugins = ["wrapkit.testing"]
+
 
 @pytest.fixture(autouse=True)
-def fresh_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+def fresh_limits(
+    wrapkit_fresh_throttles: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     Give every test an empty shared throttle history and fresh byte/error meters.
 
@@ -24,9 +28,10 @@ def fresh_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     and errors counted in one test would count in the next.
 
     Args:
-        monkeypatch (pytest.MonkeyPatch): Restores the real registries afterwards.
+        wrapkit_fresh_throttles (None): wrapkit's fixture that clears the
+            shared throttle histories before and after the test.
+        monkeypatch (pytest.MonkeyPatch): Restores the real meters afterwards.
     """
-    monkeypatch.setattr(wrapkit.http, "_SHARED", {})
     monkeypatch.setattr(pybea.client, "_METERS", {})
 
 

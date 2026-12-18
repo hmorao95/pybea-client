@@ -41,8 +41,11 @@ Layout:
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
 a PyPI dependency (`wrapkit>=0.8,<0.9`): logging and redaction, the throttle and
 `RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
-incremental helpers, the file writer and the Fire helpers. Fix shared bugs
-there, release it to PyPI, then bump the requirement here.
+incremental helpers, the file writer and the Fire helpers. `BEA` subclasses
+`wrapkit.client.BaseClient`, which owns the session (`close`, `with`), the
+timeout, the retries, the key's masking (`key_params`, `_register_secret` for
+the upper-cased echo) and the request line. Fix shared bugs there, release it
+to PyPI, then bump the requirement here.
 
 What stays here: BEA's methods and datasets, the key handling, the byte and
 error meter, BEA's error objects, value and period parsing, the variable and
@@ -139,22 +142,25 @@ Everything else below is from the guide only.
   `interrogate` and the ruff `D`/`DOC` rules enforce this.
 - **Typing**: `mypy --strict` and `ty` must pass; annotate everything.
 - **Exceptions**: assign the message to a `msg` variable, then `raise` (ruff `EM`).
-- **HTTP**: every request goes through `BEA._request`, which adds the key,
-  waits on `_BEAThrottle` (the request limit, plus the byte and error meter),
-  retries through wrapkit, counts error answers and raises `BEAError`. Tests
-  put a `FakeSession` underneath it; never hit the network in the default run.
+- **HTTP**: every request goes through `BEA._request`, which adds the key and
+  sends it with BaseClient's `_send`: it waits on `_BEAThrottle` (the request
+  limit, plus the byte and error meter, passed to BaseClient as its
+  `throttle`), retries, counts every answer (`_on_answer`) and raises
+  `BEAError` (`_check`). Tests put a `FakeSession` underneath it; never hit
+  the network in the default run.
 - **Limits**: `BEA_LIMIT` is the only request limit; the per-minute byte and
   error limits are counted by `_Meter` (shared per host, like the throttle)
-  through a `requests` response hook, so retried attempts count too. An HTTP
-  error status is counted by the hook; a BEA error object in an HTTP 200
-  answer by `_request`. Do not count an answer twice.
+  through BaseClient's `_on_answer` hook, which sees every attempt, so
+  retried attempts count too. An HTTP error status is counted there; a BEA
+  error object in an HTTP 200 answer by `_check`. Do not count an answer
+  twice.
 - **Secrets**: the key travels as the `UserID` query parameter, so treat it as
-  a secret: never log it, print it or write it to a file. Log lines use
-  `loggable(params, _KEY_PARAMS)`; `RedactFilter(_KEY_PARAMS)` on the package
-  and HTTP loggers masks it as a safety net; transport errors are re-raised
-  (same type) with the key masked and `from None`; BEA error messages and
-  non-JSON snippets are redacted; `repr(BEA())` only says whether a key is
-  set. Tests cover each of these; keep them.
+  a secret: never log it, print it or write it to a file. The request line
+  leaves the `key_params` out; BaseClient's `RedactFilter(_KEY_PARAMS)` on the
+  package and HTTP loggers masks it as a safety net; transport errors are
+  re-raised (same type) with the key masked and `from None`; BEA error
+  messages and non-JSON snippets are masked with `_mask`; `repr(BEA())` only
+  says whether a key is set. Tests cover each of these; keep them.
 - **No response cache**: nothing is stored on disk; every call goes to the
   API. The only memo is the per-client, in-memory metadata (`_memo`).
 - **Terms**: keep BEA's notice ("This product uses the Bureau of Economic
@@ -167,10 +173,11 @@ Everything else below is from the guide only.
 
 ## Tests
 
-- `tests/conftest.py` clears wrapkit's shared throttle state and the meters
-  for every test and sets a fake `BEA_API_KEY` except for the live test.
+- `tests/conftest.py` clears wrapkit's shared throttle state
+  (`wrapkit.testing`'s `wrapkit_fresh_throttles`) and the meters for every
+  test and sets a fake `BEA_API_KEY` except for the live test.
 - `FakeSession` answers from `tests/fixtures` by method and dataset, or from a
-  queue of canned responses, and runs the response hooks. The `clock` fixture
+  queue of canned responses. The `clock` fixture
   fakes `time.monotonic` and the sleeps.
 - CLI tests call `_Cli` methods directly, or drive Fire with
   `fire.Fire(cli._Cli, command=[...])`; they patch `pybea.cli.BEA`.
