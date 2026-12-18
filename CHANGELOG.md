@@ -10,6 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 ### Changed
 
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
+- `BEA` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
+  provides the session handling, the timeout, the retries, the masking of
+  the key in logs and errors, and the request log line. The constructor,
+  methods, return values, exceptions and their messages, `repr`, the limits
+  (requests, bytes and errors a minute) and the CLI are unchanged: every
+  answer, retried ones included, still counts towards the byte and error
+  limits, now through BaseClient's `_on_answer` hook rather than a
+  `requests` response hook. Small differences:
+  - the client can be closed (`close()`, or a `with` block), which closes a
+    session it created; assigning `session` closes that session too;
+  - the client has `user_agent`, `retries` and `connect_timeout`
+    attributes;
+  - a caller's session that still carries requests' own User-Agent
+    (`python-requests/...`) sends the client's instead; a session with any
+    other User-Agent keeps it;
+  - a transport error, re-raised with the key masked as before, keeps the
+    `request` and `response` of the original.
 - Require wrapkit 0.7 (`wrapkit>=0.7,<0.8`).
 - Require wrapkit 0.6 (`wrapkit>=0.6,<0.7`), whose `write_frame`
   refuses Excel output to a `.xls` name instead of writing an `.xlsx`

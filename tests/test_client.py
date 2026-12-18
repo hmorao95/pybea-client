@@ -1,9 +1,8 @@
 """Tests for :mod:`pybea.client`, on a fake session (never the network).
 
 A fake ``requests`` session answers from the JSON files in ``tests/fixtures``
-(see ``tests/fixtures/NOTICE.md``), runs the response hooks the client passes
-(so the byte and error meter sees every attempt) and records each request's
-parameters.
+(see ``tests/fixtures/NOTICE.md``) and records each request's parameters; the
+client's byte and error meter sees every attempt through ``_on_answer``.
 """
 
 from __future__ import annotations
@@ -17,6 +16,8 @@ import pandas as pd
 import pytest
 import requests
 from wrapkit.http import RateLimitError
+from wrapkit.testing import FakeResponse as WrapkitResponse
+from wrapkit.testing import FakeSession as WrapkitSession
 
 from pybea import BEA, BEAError, QuotaExhausted, client, frames, query
 from tests.fakes import KEY, FakeSession, _Clock, _load, _response
@@ -501,3 +502,57 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
     session.overrides["data_nipa_t10101.json"] = revised
     assert len(bea.new_observations(have, "NIPA", **args)) == 1
     assert bea.new_observations(have, "NIPA", include_revisions=False, **args).empty
+
+
+# --------------------------------------------------------------------------- #
+# Session, User-Agent and the wrapkit hooks
+# --------------------------------------------------------------------------- #
+def test_empty_key_reads_the_environment() -> None:
+    """``api_key=""`` falls back to ``BEA_API_KEY``, as ``None`` does."""
+    assert "key=set" in repr(BEA(api_key=""))
+
+
+def test_repr_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The repr reads ``BEA(key=missing, timeout=...)`` without a key."""
+    monkeypatch.delenv("BEA_API_KEY")
+    assert repr(BEA(timeout=30.0)) == "BEA(key=missing, timeout=30.0)"
+
+
+def test_built_session_names_the_package() -> None:
+    """A session the client creates carries the package's User-Agent."""
+    agent = BEA().session.headers["User-Agent"]
+    assert agent == client._USER_AGENT
+    assert "pybea-client/0.1" in client._USER_AGENT
+
+
+def test_a_callers_session_keeps_its_user_agent() -> None:
+    """A caller's session with its own User-Agent is left alone."""
+    session = WrapkitSession(WrapkitResponse(json=_load("datasets.json")))
+    session.headers["User-Agent"] = "caller-agent/1.0"
+    BEA(session=session).datasets()
+    sent = session.calls[0][2].get("headers") or {}
+    assert "User-Agent" not in sent
+    assert session.headers["User-Agent"] == "caller-agent/1.0"
+
+
+def test_request_line_leaves_out_the_key(
+    bea: BEA, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The DEBUG request line names the endpoint and its parameters, not the key."""
+    caplog.set_level(logging.DEBUG, logger="pybea")
+    bea.datasets()
+    lines = [r.getMessage() for r in caplog.records if r.name == "pybea"]
+    assert lines[0] == (
+        f"GET {client.BASE_URL} method=GetDatasetList&ResultFormat=JSON"
+    )
+
+
+def test_retried_answers_count_their_bytes(
+    bea: BEA, session: FakeSession, clock: _Clock
+) -> None:
+    """Every attempt's body counts towards the byte limit, retries included."""
+    session.queue = [_response("busy!", 503)]
+    bea.datasets()
+    size = len(json.dumps(_load("datasets.json")).encode())
+    assert sorted(n for _, n in bea._meter.received) == [5, size]
+    assert len(bea._meter.errors) == 1

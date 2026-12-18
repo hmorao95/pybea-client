@@ -47,22 +47,23 @@ import os  # Reads the BEA_API_KEY environment variable.
 import threading  # Guards the shared byte and error windows.
 import time  # The clock of the rolling windows.
 from pathlib import Path  # Paths of the files written.
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, overload, override
 
 import pandas as pd  # The tabular data type returned throughout.
 import requests  # HTTP client for the BEA API.
 
-# Shared plumbing of the wrappers (logging, throttle, retries, CLI, frames).
+# Shared plumbing of the wrappers (client base class, logging, throttle,
+# retries, CLI, frames).
+from wrapkit.client import BaseClient
 from wrapkit.http import (
     QuotaExhausted,
     RateLimit,
     Throttle,
-    get_with_retries,
     user_agent,
 )
 from wrapkit.incremental import read_existing, select_new, upsert
 from wrapkit.io import write_frame
-from wrapkit.log import RedactFilter, loggable, package_logger
+from wrapkit.log import package_logger
 
 from pybea.exceptions import BEAError
 from pybea.frames import (
@@ -152,12 +153,6 @@ _HTTP_TOO_MANY = 429
 _log = package_logger(_PACKAGE)
 
 
-# The key travels in the query string, and both HTTP clients log full URLs
-# (urllib3 at DEBUG). One filter masks ``UserID=<value>`` and every
-# registered key on those loggers and on the package logger.
-_REDACT_FILTER = RedactFilter(_KEY_PARAMS).install(_PACKAGE)
-
-
 # --------------------------------------------------------------------------- #
 # Byte and error limits
 # --------------------------------------------------------------------------- #
@@ -236,9 +231,9 @@ class _Meter:
         with self.lock:
             self.errors.append(time.monotonic())
 
-    def hook(self, response: requests.Response, *_args: Any, **_kwargs: Any) -> None:
+    def count(self, response: requests.Response) -> None:
         """
-        Count an answer as ``requests`` receives it (a response hook).
+        Count an answer as it arrives.
 
         Every attempt passes here, retries included: its body counts towards
         the byte limit and an HTTP error status towards the error limit. An
@@ -247,8 +242,6 @@ class _Meter:
 
         Args:
             response (requests.Response): The answer.
-            *_args (Any): Ignored hook arguments.
-            **_kwargs (Any): Ignored hook arguments.
         """
         self.record_bytes(len(response.content))
         if response.status_code >= _HTTP_ERROR:
@@ -296,31 +289,10 @@ class _BEAThrottle(Throttle):
         super().wait()
 
 
-def _redacted(exc: requests.RequestException) -> requests.RequestException:
-    """
-    Copy a ``requests`` error with the key masked in its message.
-
-    Its message quotes the request URL, whose query string carries the key.
-    Raise the copy ``from None`` so the original stays out of tracebacks.
-
-    Args:
-        exc (requests.RequestException): The error.
-
-    Returns:
-        requests.RequestException: An error of the same type (or a plain
-        ``RequestException``) with the key masked.
-    """
-    text = _REDACT_FILTER.redact(str(exc))
-    try:
-        return type(exc)(text)
-    except TypeError:  # pragma: no cover - every requests error takes a message
-        return requests.RequestException(text)
-
-
 # --------------------------------------------------------------------------- #
 # Client
 # --------------------------------------------------------------------------- #
-class BEA:
+class BEA(BaseClient):
     """
     Client for the BEA Data API.
 
@@ -330,7 +302,9 @@ class BEA:
     held to :data:`BEA_LIMIT`, shared by every client in the process, and on
     the byte and error limits (:data:`MAX_BYTES_PER_MINUTE`,
     :data:`MAX_ERRORS_PER_MINUTE`). Transient failures (429, 5xx, dropped
-    connections) are retried; a numeric ``Retry-After`` is waited out.
+    connections) are retried; a numeric ``Retry-After`` is waited out. The
+    session, the timeout, the retries and the masking of the key come from
+    :class:`wrapkit.client.BaseClient`.
 
     This product uses the Bureau of Economic Analysis (BEA) Data API but is
     not endorsed or certified by BEA.
@@ -349,6 +323,26 @@ class BEA:
             passed; a new one with the package's User-Agent when ``None``.
     """
 
+    distribution = "pybea-client"
+    project_url = "https://github.com/hmorao95/pybea-client"
+    default_base_url = BASE_URL
+    default_timeout = 120.0
+    # The throttle is a _BEAThrottle held to these, built in __init__ and
+    # passed to BaseClient (it also checks the byte and error limits).
+    rate_limit = BEA_LIMIT
+    throttle_key = _HOST
+    logger = _log
+    error_class = BEAError
+    key_env = _ENV_KEY
+    # The key travels in the query string: masked there in log lines, in
+    # error messages and in the URLs urllib3 logs.
+    key_params = _KEY_PARAMS
+    # Answers are decoded with the encoding requests picks, not a forced one.
+    response_encoding = None
+    # A caller's session keeps a User-Agent of its own (requests' default one
+    # is replaced by the client's).
+    force_user_agent = False
+
     def __init__(
         self,
         api_key: str | None = None,
@@ -366,17 +360,17 @@ class BEA:
                 :data:`BEA_LIMIT`; ``None`` for the limit's rate.
             session (requests.Session | None): Optional pre-built session.
         """
-        self._api_key = api_key or os.environ.get(_ENV_KEY) or None
-        _REDACT_FILTER.register(self._api_key)
-        # BEA echoes the key upper-cased in the Request block of its answers.
-        _REDACT_FILTER.register(self._api_key.upper() if self._api_key else None)
-        self.timeout = timeout
-        if session is None:
-            session = requests.Session()
-            session.headers["User-Agent"] = _USER_AGENT
-        self.session = session
         self._meter = _meter(_HOST)
-        self._throttle = _BEAThrottle(requests_per_second, self._meter)
+        super().__init__(
+            api_key=api_key,
+            timeout=timeout,
+            session=session,
+            throttle=_BEAThrottle(requests_per_second, self._meter),
+        )
+        # BEA echoes the key upper-cased in the Request block of its answers.
+        self._register_secret(self._api_key.upper() if self._api_key else None)
+        if session is None:
+            self.session.headers["User-Agent"] = self.user_agent
         # In-memory memo of metadata answers for the life of this client.
         # Nothing is written to disk.
         self._memo: dict[tuple[str, ...], pd.DataFrame] = {}
@@ -390,6 +384,98 @@ class BEA:
         """
         state = "set" if self._api_key else "missing"
         return f"BEA(key={state}, timeout={self.timeout})"
+
+    # ------------------------------------------------------------------ #
+    # BaseClient hooks
+    # ------------------------------------------------------------------ #
+    @override
+    def _resolve_key(self, api_key: str | None) -> str | None:
+        """
+        Return the UserID: ``api_key``, else ``BEA_API_KEY``, else ``None``.
+
+        An empty ``api_key`` reads the environment too.
+
+        Args:
+            api_key (str | None): The ``api_key`` given to the constructor.
+
+        Returns:
+            str | None: The UserID, or ``None`` when there is none.
+        """
+        return api_key or os.environ.get(_ENV_KEY) or None
+
+    @override
+    def _user_agent(self) -> str:
+        """
+        Return the User-Agent a session the client creates sends.
+
+        Returns:
+            str: wrapkit's browser-like User-Agent naming ``pybea-client``.
+        """
+        return _USER_AGENT
+
+    @override
+    def _on_answer(self, resp: requests.Response, attempt: int) -> None:
+        """
+        Count every answer towards the byte and error limits, retries included.
+
+        Args:
+            resp (requests.Response): The answer.
+            attempt (int): The attempt that got it.
+        """
+        del attempt
+        self._meter.count(resp)
+
+    @override
+    def _check(self, resp: requests.Response, label: str) -> None:
+        """
+        Turn BEA's error objects, HTTP errors and non-JSON answers into errors.
+
+        An error object in an HTTP 200 answer is counted towards the error
+        limit here (:meth:`_on_answer` counts only HTTP errors).
+
+        Args:
+            resp (requests.Response): The final answer.
+            label (str): ``BEA <method>``.
+
+        Raises:
+            BEAError: If BEA answers with an error object, or with something
+                that is not JSON.
+            requests.HTTPError: For an HTTP error without a BEA error object,
+                with the key masked.
+        """
+        del label
+        status = resp.status_code
+        try:
+            payload = resp.json()
+        except ValueError:
+            payload = None
+        found = _api_error(payload)
+        if found is not None:
+            code, text = found
+            if status < _HTTP_ERROR:
+                self._meter.record_error()  # _on_answer counted only HTTP errors
+            msg = f"BEA API error {code} (HTTP {status}): {text}"
+            if code == _LOCKOUT_CODE or status == _HTTP_TOO_MANY:
+                wait = resp.headers.get("Retry-After")
+                msg += (
+                    f" BEA locks the UserID out for a while (Retry-After: {wait} s)."
+                    if wait
+                    else " BEA locks the UserID out for a while."
+                )
+            raise BEAError(self._mask(msg), code, status)
+        if status >= _HTTP_ERROR:
+            try:
+                resp.raise_for_status()
+            except requests.HTTPError as exc:
+                # Its message quotes the URL, key included; leave the original
+                # out of the traceback.
+                raise requests.HTTPError(self._mask(str(exc))) from None
+        if payload is None:
+            snippet = self._mask(resp.text.strip()[:120])
+            msg = (
+                f"BEA answered something that is not JSON (HTTP {status}): {snippet!r}"
+            )
+            raise BEAError(msg, None, status)
 
     # ------------------------------------------------------------------ #
     # HTTP
@@ -430,10 +516,12 @@ class BEA:
         """
         Make one request and return its ``Results`` objects.
 
-        The single choke point: it adds the key, waits on the throttle and
-        the byte and error limits, retries transient failures, counts error
-        answers and turns BEA's error objects into :class:`BEAError`. The
-        echoed ``Request`` (which repeats the key) is dropped.
+        The single choke point: it adds the key and sends the request through
+        BaseClient's ``_send``, which waits on the throttle and the byte and
+        error limits, retries transient failures, counts every answer
+        (:meth:`_on_answer`) and turns BEA's error objects into
+        :class:`BEAError` (:meth:`_check`). The echoed ``Request`` (which
+        repeats the key) is dropped.
 
         Args:
             method (str): The API method.
@@ -445,55 +533,15 @@ class BEA:
         Raises:
             BEAError: If BEA answers with an error, or with something that is
                 not JSON.
-        """
-        params = self._params(method, extra)
-        _log.debug("GET %s %s", BASE_URL, loggable(params, _KEY_PARAMS))
-        try:
-            resp = get_with_retries(
-                self.session,
-                BASE_URL,
-                throttle=self._throttle,
-                logger=_log,
-                label=f"BEA {method}",  # never the URL: it holds the key
-                params=params,
-                timeout=self.timeout,
-                hooks={"response": [self._meter.hook]},
-            )
-        except requests.RequestException as exc:
-            error = _redacted(exc)
-            raise error from None
-        status = resp.status_code
-        try:
-            payload = resp.json()
-        except ValueError:
-            payload = None
-        found = _api_error(payload)
-        if found is not None:
-            code, text = found
-            if status < _HTTP_ERROR:
-                self._meter.record_error()  # the hook counted only HTTP errors
-            msg = f"BEA API error {code} (HTTP {status}): {text}"
-            if code == _LOCKOUT_CODE or status == _HTTP_TOO_MANY:
-                wait = resp.headers.get("Retry-After")
-                msg += (
-                    f" BEA locks the UserID out for a while (Retry-After: {wait} s)."
-                    if wait
-                    else " BEA locks the UserID out for a while."
-                )
-            raise BEAError(_REDACT_FILTER.redact(msg), code, status)
-        if status >= _HTTP_ERROR:
-            try:
-                resp.raise_for_status()
-            except requests.RequestException as exc:
-                error = _redacted(exc)
-                raise error from None
-        if payload is None:
-            snippet = _REDACT_FILTER.redact(resp.text.strip()[:120])
-            msg = (
-                f"BEA answered something that is not JSON (HTTP {status}): {snippet!r}"
-            )
-            raise BEAError(msg, None, status)
-        return _results(payload)
+        """  # ruff: ignore[docstring-extraneous-exception] - raised by _check
+        resp = self._send(
+            "GET",
+            BASE_URL,
+            params=self._params(method, extra),
+            label=f"BEA {method}",  # never the URL: it holds the key
+            log_label=BASE_URL,  # the request line masks the key
+        )
+        return _results(resp.json())
 
     def _metadata(
         self,
