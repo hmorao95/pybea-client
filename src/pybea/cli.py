@@ -1,5 +1,5 @@
 """
-Command-line interface: the ``bea`` console script and ``python -m pybea``.
+This module provides the command-line interface: the ``bea`` console script and ``python -m pybea``.
 
 A small :class:`_Cli` facade over :class:`~pybea.client.BEA` that
 `python-fire <https://github.com/google/python-fire>`_ turns into subcommands.
@@ -11,25 +11,30 @@ Command line:
     bea nipa T10101 --frequency Q --year 2023,2024 --tidy --out gdp.csv
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import io  # Reconfigures redirected output to UTF-8.
-import sys  # The standard streams.
-from importlib import metadata  # The package version for the CLI.
-from typing import TYPE_CHECKING, Any
+import io  # For rewrapping redirected output as UTF-8
+import sys  # For the standard streams
+from importlib import metadata  # For the package version the CLI shows
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import requests  # HTTP client for the BEA API.
+import requests  # For catching request errors to report them cleanly
 
 # Shared plumbing of the wrappers (logging, throttle, retries, CLI, frames).
-from wrapkit.cli import literal_keeping_codes, resolve_out, run, set_parse_fns
-from wrapkit.io import write_frame
-from wrapkit.log import configure_logging
+from wrapkit.cli import (
+    literal_keeping_codes,  # For parsing arguments while keeping leading zeros
+    resolve_out,  # For routing bare output filenames into outputs/
+    run,  # For running Fire with clean error reporting
+    set_parse_fns,  # For attaching the parsers to the commands
+)
+from wrapkit.io import write_frame  # For writing a result to a file
+from wrapkit.log import configure_logging  # For the CLI's console and log-file handlers
 
-from pybea.client import BEA, NOTICE, _log
+from pybea.client import BEA, NOTICE, _log  # For the client, its notice and its logger
 
 if TYPE_CHECKING:
     # polars is an optional extra, imported lazily at runtime (as_polars).
-    import pandas as pd
+    import pandas as pd  # For the DataFrame type
 
 
 # Marks the handlers the CLI installs, so a second call replaces them.
@@ -41,7 +46,7 @@ _CLI_HANDLER_FLAG = "_pybea_cli_handler"
 # ---------------------------------------------------------------------- #
 def _version() -> str:
     """
-    Return the installed package version.
+    This function returns the installed package version.
 
     Returns:
         str: The version, or ``unknown`` when the package is not installed.
@@ -54,7 +59,7 @@ def _version() -> str:
 
 def _emit(frame: pd.DataFrame, out: str | None) -> str:
     """
-    Print a frame, or write it to ``out`` (format by extension).
+    This function prints a frame, or writes it to ``out`` (format by extension).
 
     Args:
         frame (pd.DataFrame): The data.
@@ -71,7 +76,7 @@ def _emit(frame: pd.DataFrame, out: str | None) -> str:
 
 class _Cli:
     """
-    Command line for the BEA Data API (pybea-client).
+    This class is the command line for the BEA Data API (pybea-client).
 
     This product uses the Bureau of Economic Analysis (BEA) Data API but is
     not endorsed or certified by BEA.
@@ -85,7 +90,7 @@ class _Cli:
 
     def __init__(self, log_level: str = "WARNING", log_file: str | None = None) -> None:
         """
-        Set up CLI logging and a client.
+        This method sets up CLI logging and a client.
 
         Tests replace the ``_bea`` attribute with a network-free client.
 
@@ -106,7 +111,7 @@ class _Cli:
     @staticmethod
     def version() -> str:
         """
-        Print the version and BEA's notice.
+        This method prints the version and BEA's notice.
 
         Returns:
             str: The version line and the notice.
@@ -115,7 +120,7 @@ class _Cli:
 
     def datasets(self, out: str | None = None) -> str:
         """
-        List the datasets.
+        This method lists the datasets.
 
         Args:
             out (str | None): Write to this file instead of printing.
@@ -127,7 +132,7 @@ class _Cli:
 
     def parameters(self, dataset: str, out: str | None = None) -> str:
         """
-        List a dataset's parameters.
+        This method lists a dataset's parameters.
 
         Args:
             dataset (str): The dataset, e.g. NIPA.
@@ -142,7 +147,7 @@ class _Cli:
         self, dataset: str, parameter: str, out: str | None = None
     ) -> str:
         """
-        List the values of a parameter.
+        This method lists the values of a parameter.
 
         Args:
             dataset (str): The dataset.
@@ -162,7 +167,7 @@ class _Cli:
         out: str | None = None,
     ) -> str:
         """
-        List a parameter's values given others.
+        This method lists a parameter's values given others.
 
         Args:
             dataset (str): The dataset, e.g. Regional.
@@ -188,7 +193,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch data from any dataset.
+        This method fetches data from any dataset.
 
         Args:
             dataset (str): The dataset, e.g. NIUnderlyingDetail.
@@ -214,7 +219,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch a NIPA table.
+        This method fetches a NIPA table.
 
         Args:
             table_name (str): The table, e.g. T10101.
@@ -240,7 +245,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch GDP by industry tables.
+        This method fetches GDP by industry tables.
 
         Args:
             table_id (object): Table id(s) or ALL.
@@ -269,7 +274,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch international transactions.
+        This method fetches international transactions.
 
         Args:
             indicator (object): E.g. BalGds.
@@ -296,7 +301,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch the international investment position.
+        This method fetches the international investment position.
 
         Args:
             type_of_investment (object): E.g. FinAssetsExclFinDeriv.
@@ -324,7 +329,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch international trade in services.
+        This method fetches international trade in services.
 
         Args:
             type_of_service (object): E.g. AllServiceTypes.
@@ -360,7 +365,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch services supplied through affiliates.
+        This method fetches services supplied through affiliates.
 
         Args:
             channel (object): E.g. Mofas.
@@ -390,7 +395,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Fetch a regional statistic.
+        This method fetches a regional statistic.
 
         Args:
             table_name (str): The table, e.g. CAINC1.
@@ -415,7 +420,7 @@ class _Cli:
         tidy: bool = False,
     ) -> str:
         """
-        Create or update a long CSV with new and revised rows.
+        This method creates or updates a long CSV with new and revised rows.
 
         Args:
             path (str): The CSV; a bare name goes to outputs/.
@@ -446,13 +451,13 @@ _BOOL_FLAGS = ("tidy",)
 
 
 def _keep_codes_as_text() -> None:
-    """Make the CLI keep leading zeros of codes (calling it again is harmless)."""
+    """This function makes the CLI keep leading zeros of codes (calling it again is harmless)."""
     set_parse_fns(_Cli, _CODE_PARSERS)
 
 
 def main() -> None:
     """
-    Run the Fire-generated command-line interface.
+    This function runs the Fire-generated command-line interface.
 
     An expected error (missing key, BEA error, limit reached, HTTP failure)
     prints a concise ``Error: ...`` on stderr, with the key masked, and exits
@@ -470,7 +475,7 @@ def main() -> None:
 
 def _utf8_pipes() -> None:
     """
-    Write UTF-8 to stdout and stderr when they are pipes or files.
+    This function writes UTF-8 to stdout and stderr when they are pipes or files.
 
     On Windows, Python writes to a pipe or a file in the ANSI code page
     (cp1252), so text outside it piped to another program or redirected to a
@@ -486,7 +491,7 @@ def _utf8_pipes() -> None:
 
 def cli() -> None:
     """
-    Run the ``bea`` console script (and ``python -m pybea``).
+    This function runs the ``bea`` console script (and ``python -m pybea``).
 
     The console-script wrapper passes the entry point's return value to
     ``sys.exit``; this returns ``None``, so a successful command exits 0

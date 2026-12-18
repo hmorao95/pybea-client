@@ -1,20 +1,21 @@
-"""One test against the real BEA API.
+"""
+This module holds one test against the real BEA API.
 
 It is marked ``live``, deselected by default, and skips without ``BEA_API_KEY``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import os
+import os  # For the API key in the environment
 
-import pytest
+import pytest  # For the live marker and skip
 
-from pybea import BEA
+from pybea import BEA  # For the live client
 
 
 @pytest.mark.live
 def test_live_smoke() -> None:
-    """One small request to the real API (needs BEA_API_KEY; skipped without it)."""
+    """This function sends one small request to the real API (needs BEA_API_KEY; skipped without it)."""
     if not os.environ.get("BEA_API_KEY"):
         pytest.skip("BEA_API_KEY is not set")
     bea = BEA()

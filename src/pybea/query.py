@@ -1,17 +1,17 @@
 """
-Dataset names and query parameters of the BEA Data API (no HTTP).
+This module holds the dataset names and query parameters of the BEA Data API (no HTTP).
 
 :data:`DATASETS` lists the datasets the API offers; the helpers spell a
 dataset name as the API does and turn keyword parameters into query pairs.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping
+    from collections.abc import Mapping  # For the parameter mapping type
 
 
 #: The datasets the API offers (``GetDatasetList`` gives the current list),
@@ -41,7 +41,7 @@ _CANONICAL = {name.lower(): name for name in DATASETS}
 # --------------------------------------------------------------------------- #
 def _dataset(name: str) -> str:
     """
-    Spell a dataset name as the API does (``nipa`` becomes ``NIPA``).
+    This function spells a dataset name as the API does (``nipa`` becomes ``NIPA``).
 
     Unknown names are passed through, so datasets BEA adds later still work.
 
@@ -63,7 +63,7 @@ def _dataset(name: str) -> str:
 
 def _param_value(value: object) -> str:
     """
-    Render one parameter value as BEA expects it.
+    This function renders one parameter value as BEA expects it.
 
     Several values (a list, tuple, set or range) are joined with commas, as
     BEA's ``MultipleAcceptedFlag`` parameters take them.
@@ -84,7 +84,7 @@ def _param_value(value: object) -> str:
 
 def _query(params: Mapping[str, object]) -> list[tuple[str, str]]:
     """
-    Turn keyword parameters into query pairs, leaving out the ``None`` ones.
+    This function turns keyword parameters into query pairs, leaving out the ``None`` ones.
 
     Args:
         params (Mapping[str, object]): Parameter name to value.

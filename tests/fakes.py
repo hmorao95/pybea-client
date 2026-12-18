@@ -1,14 +1,14 @@
-"""Fakes shared by the tests: a fixture-backed session and a recording clock."""
+"""This module provides fakes shared by the tests: a fixture-backed session and a recording clock."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-from pathlib import Path
-from typing import Any
+import json  # For reading and serving the canned answers
+from pathlib import Path  # For the fixture files
+from typing import Any  # For type hints
 
-import requests
+import requests  # For the fake session and its responses
 
-from pybea import client
+from pybea import client  # For the API base URL
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,13 +16,13 @@ KEY = "fake0000-1111-2222-3333-44444444abcd"
 
 
 def _load(name: str) -> dict[str, Any]:
-    """Read one fixture."""
+    """This function reads one fixture."""
     data: dict[str, Any] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     return data
 
 
 def _route(params: dict[str, str]) -> str:  # ruff: ignore[complex-structure, too-many-return-statements] - one branch per fixture
-    """Pick the fixture for a request."""
+    """This function picks the fixture for a request."""
     method = params["method"]
     dataset = params.get("DatasetName", "")
     if method == "GetDatasetList":
@@ -55,7 +55,7 @@ def _route(params: dict[str, str]) -> str:  # ruff: ignore[complex-structure, to
 def _response(
     body: bytes | str, status: int = 200, headers: dict[str, str] | None = None
 ) -> requests.Response:
-    """Build a real ``requests.Response``."""
+    """This function builds a real ``requests.Response``."""
     resp = requests.Response()
     resp.status_code = status
     resp._content = body.encode() if isinstance(body, str) else body
@@ -65,17 +65,17 @@ def _response(
 
 
 class FakeSession(requests.Session):
-    """A session that answers from fixtures, or from a queue of canned answers."""
+    """This class is a session that answers from fixtures, or from a queue of canned answers."""
 
     def __init__(self) -> None:
-        """Start with no requests and no queued answers."""
+        """This method starts with no requests and no queued answers."""
         super().__init__()
         self.calls: list[dict[str, str]] = []
         self.queue: list[requests.Response | Exception] = []
         self.overrides: dict[str, dict[str, Any]] = {}
 
     def get(self, url: str | bytes, **kwargs: Any) -> requests.Response:
-        """Answer one GET and run the response hooks, as requests does."""
+        """This method answers one GET and runs the response hooks, as requests does."""
         params = dict(kwargs.get("params") or [])
         self.calls.append(params)
         if self.queue:
@@ -93,22 +93,22 @@ class FakeSession(requests.Session):
 
 
 class _Clock:
-    """A fake monotonic clock whose sleeps advance it and are recorded."""
+    """This class is a fake monotonic clock whose sleeps advance it and are recorded."""
 
     def __init__(self) -> None:
-        """Start at an arbitrary time with no sleeps."""
+        """This method starts at an arbitrary time with no sleeps."""
         self.t = 1000.0
         self.sleeps: list[float] = []
 
     def monotonic(self) -> float:
-        """Return the fake time."""
+        """This method returns the fake time."""
         return self.t
 
     def sleep(self, seconds: float) -> None:
-        """Record a sleep and move the clock on."""
+        """This method records a sleep and moves the clock on."""
         self.sleeps.append(seconds)
         self.t += seconds
 
     async def asleep(self, seconds: float) -> None:
-        """Async twin of :meth:`sleep`."""
+        """This method is the async twin of :meth:`sleep`."""
         self.sleep(seconds)

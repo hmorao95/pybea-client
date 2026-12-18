@@ -1,13 +1,13 @@
 """
-Reading BEA's JSON answers: rows, results and error objects (no HTTP).
+This module reads BEA's JSON answers: rows, results and error objects (no HTTP).
 
 Every answer is ``{"BEAAPI": {"Request": {...}, "Results": ...}}``; these
 helpers find the result objects and BEA's error object, wherever it sits.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from typing import Any
+from typing import Any  # For the decoded JSON values
 
 
 # --------------------------------------------------------------------------- #
@@ -15,7 +15,7 @@ from typing import Any
 # --------------------------------------------------------------------------- #
 def _records(value: object) -> list[dict[str, Any]]:
     """
-    Return a list of row objects, whether BEA sent a list or a single object.
+    This function returns a list of row objects, whether BEA sent a list or a single object.
 
     Args:
         value (object): A list of dicts, a dict or nothing.
@@ -32,7 +32,7 @@ def _records(value: object) -> list[dict[str, Any]]:
 
 def _results(payload: object) -> list[dict[str, Any]]:
     """
-    Return the ``Results`` objects of an answer.
+    This function returns the ``Results`` objects of an answer.
 
     ``Results`` is usually one object; GDPbyIndustry sends a list of them.
 
@@ -48,7 +48,7 @@ def _results(payload: object) -> list[dict[str, Any]]:
 
 def _api_error(payload: object) -> tuple[str | None, str] | None:
     """
-    Find a BEA error in an answer.
+    This function finds a BEA error in an answer.
 
     BEA puts it under ``BEAAPI.Results.Error`` (sometimes under
     ``BEAAPI.Error``), with ``APIErrorCode``, ``APIErrorDescription`` and at
