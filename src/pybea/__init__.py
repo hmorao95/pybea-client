@@ -1,5 +1,5 @@
 """
-Public package interface for :mod:`pybea`.
+This module is the public package interface for :mod:`pybea`.
 
 This package wraps the U.S. Bureau of Economic Analysis (BEA) Data API: the
 dataset list, each dataset's parameters and their values, and the data of any
@@ -30,20 +30,20 @@ Exports:
     main: Entry point for the ``python-fire`` command-line interface.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-from pybea.cli import main
+from pybea.cli import main  # For re-exporting the CLI entry point
 from pybea.client import (
-    BASE_URL,
-    BEA,
-    BEA_LIMIT,
-    MAX_BYTES_PER_MINUTE,
-    MAX_ERRORS_PER_MINUTE,
-    NOTICE,
-    RATE_LIMIT,
+    BASE_URL,  # For re-exporting the API base URL
+    BEA,  # For re-exporting the client
+    BEA_LIMIT,  # For re-exporting BEA's published limits
+    MAX_BYTES_PER_MINUTE,  # For re-exporting the byte budget
+    MAX_ERRORS_PER_MINUTE,  # For re-exporting the error budget
+    NOTICE,  # For re-exporting the BEA notice
+    RATE_LIMIT,  # For re-exporting the request limit
 )
-from pybea.exceptions import BEAError, QuotaExhausted
-from pybea.query import DATASETS
+from pybea.exceptions import BEAError, QuotaExhausted  # For re-exporting the exceptions
+from pybea.query import DATASETS  # For re-exporting the dataset names
 
 #: The package version (also in pyproject.toml and CITATION.cff).
 __version__ = "0.2.0"

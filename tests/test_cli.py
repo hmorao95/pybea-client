@@ -1,30 +1,30 @@
-"""Tests for :mod:`pybea.cli`: the Fire commands and the entry point."""
+"""This module tests :mod:`pybea.cli`: the Fire commands and the entry point."""
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import sys
-from pathlib import Path
+import sys  # For the standard streams
+from pathlib import Path  # For the temporary output paths
 
-import fire
-import pytest
+import fire  # For driving the CLI facade
+import pytest  # For monkeypatching, output capture and raises
 
-from pybea import BEA, BEAError, client
-from pybea import cli as cli_module
-from tests.fakes import FakeSession
+from pybea import BEA, BEAError, client  # For the client, its error and module
+from pybea import cli as cli_module  # For the CLI facade and entry points
+from tests.fakes import FakeSession  # For the fake session
 
 
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 def test_cli_version_shows_notice(cli: cli_module._Cli) -> None:
-    """``bea version`` prints the version and BEA's notice."""
+    """This function checks that ``bea version`` prints the version and BEA's notice."""
     text = cli.version()
     assert text.startswith("pybea-client ")
     assert client.NOTICE in text
 
 
 def test_cli_tables(cli: cli_module._Cli) -> None:
-    """The listing commands print tables."""
+    """This function checks that the listing commands print tables."""
     assert "GDPbyIndustry" in cli.datasets()
     assert "GeoFips" in cli.parameters("Regional")
     assert "Exports" in cli.parameter_values("IntlServTrade", "TradeDirection")
@@ -34,7 +34,7 @@ def test_cli_tables(cli: cli_module._Cli) -> None:
 
 
 def test_cli_data_commands(cli: cli_module._Cli, tmp_path: Path) -> None:
-    """Every data command prints, or writes with --out."""
+    """This function checks that every data command prints, or writes with --out."""
     assert "A191RL" in cli.nipa("T10101", "A,Q", 2024)
     assert "Kent" in cli.regional("CAINC1", 3, "DE", 2014, tidy=True)
     assert "TSI_ItaBalGds" in cli.ita("BalGds", "China")
@@ -52,7 +52,7 @@ def test_cli_data_commands(cli: cli_module._Cli, tmp_path: Path) -> None:
 
 
 def test_cli_update_csv(cli: cli_module._Cli, tmp_path: Path) -> None:
-    """update-csv reports the rows added."""
+    """This function checks that update-csv reports the rows added."""
     path = tmp_path / "nipa.csv"
     text = cli.update_csv(str(path), "NIPA", {"TableName": "T10101"}, tidy=True)
     assert text == f"Wrote 8 new/revised rows -> {path}"
@@ -61,7 +61,7 @@ def test_cli_update_csv(cli: cli_module._Cli, tmp_path: Path) -> None:
 def test_cli_keeps_fips_codes_as_text(
     bea: BEA, session: FakeSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """GeoFips codes with leading zeros reach BEA unchanged."""
+    """This function checks that GeoFips codes with leading zeros reach BEA unchanged."""
     monkeypatch.setattr(cli_module, "BEA", lambda: bea)
     cli_module._keep_codes_as_text()
     fire.Fire(
@@ -82,7 +82,7 @@ def test_cli_keeps_fips_codes_as_text(
 def test_main_error_exits_1_without_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """An expected error prints a short message and exits 1."""
+    """This function checks that an expected error prints a short message and exits 1."""
     monkeypatch.delenv("BEA_API_KEY")
     monkeypatch.setattr("sys.argv", ["bea", "datasets"])
     with pytest.raises(SystemExit) as info:
@@ -92,7 +92,7 @@ def test_main_error_exits_1_without_key(
 
 
 def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
+    """This function checks that ``cli()`` sets UTF-8 pipes, runs ``main()`` and returns None (exit 0)."""
     calls: list[str] = []
     monkeypatch.setattr(cli_module, "_utf8_pipes", lambda: calls.append("pipes"))
     monkeypatch.setattr(cli_module, "main", lambda: calls.append("main"))
@@ -101,10 +101,10 @@ def test_cli_entry_point_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_utf8_pipes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Redirected streams are switched to UTF-8; a console is left alone."""
+    """This function checks that redirected streams are switched to UTF-8; a console is left alone."""
 
     class Stream:
-        """A stand-in for a text stream."""
+        """This class is a stand-in for a text stream."""
 
         def __init__(self, *, tty: bool) -> None:
             self.tty = tty

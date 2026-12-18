@@ -1,40 +1,54 @@
-"""Tests for :mod:`pybea.client`, on a fake session (never the network).
+"""
+This module tests :mod:`pybea.client`, on a fake session (never the network).
 
 A fake ``requests`` session answers from the JSON files in ``tests/fixtures``
 (see ``tests/fixtures/NOTICE.md``) and records each request's parameters; the
 client's byte and error meter sees every attempt through ``_on_answer``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import json
-import logging
-from pathlib import Path
-from typing import Any
+import json  # For JSON bodies of the canned answers
+import logging  # For log levels and the HTTP loggers
+from pathlib import Path  # For the temporary output paths
+from typing import Any  # For type hints
 
-import pandas as pd
-import pytest
-import requests
-from wrapkit.http import RateLimitError
-from wrapkit.testing import FakeResponse as WrapkitResponse
-from wrapkit.testing import FakeSession as WrapkitSession
+import pandas as pd  # For reading back DataFrames and NaN checks
+import pytest  # For fixtures, markers and raises
+import requests  # For transport and HTTP errors
+from wrapkit.http import RateLimitError  # For the error a too-fast rate raises
+from wrapkit.testing import FakeResponse as WrapkitResponse  # For a caller's response
+from wrapkit.testing import FakeSession as WrapkitSession  # For a caller's session
 
-from pybea import BEA, BEAError, QuotaExhausted, client, frames, query
-from tests.fakes import KEY, FakeSession, _Clock, _load, _response
+from pybea import (
+    BEA,  # For the client
+    BEAError,  # For the API error
+    QuotaExhausted,  # For the quota error
+    client,  # For the client module
+    frames,  # For the frame helpers
+    query,  # For the dataset names
+)
+from tests.fakes import (
+    KEY,  # For the fake key
+    FakeSession,  # For the fake session
+    _Clock,  # For the fake clock
+    _load,  # For loading the canned answers
+    _response,  # For building responses
+)
 
 
 # --------------------------------------------------------------------------- #
 # Key handling and redaction
 # --------------------------------------------------------------------------- #
 def test_missing_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without a key, a network call fails with the sign-up link."""
+    """This function checks that without a key, a network call fails with the sign-up link."""
     monkeypatch.delenv("BEA_API_KEY")
     with pytest.raises(ValueError, match=r"apps\.bea\.gov/API/signup"):
         BEA(session=FakeSession()).datasets()
 
 
 def test_key_from_environment_is_sent_first(bea: BEA, session: FakeSession) -> None:
-    """The key comes from BEA_API_KEY and travels as UserID with JSON format."""
+    """This function checks that the key comes from BEA_API_KEY and travels as UserID with JSON format."""
     bea.datasets()
     assert session.calls == [
         {"UserID": KEY, "method": "GetDatasetList", "ResultFormat": "JSON"}
@@ -42,7 +56,7 @@ def test_key_from_environment_is_sent_first(bea: BEA, session: FakeSession) -> N
 
 
 def test_repr_hides_key() -> None:
-    """The repr says whether a key is set, never the key."""
+    """This function checks that the repr says whether a key is set, never the key."""
     assert KEY not in repr(BEA())
     assert "key=set" in repr(BEA())
 
@@ -50,7 +64,7 @@ def test_repr_hides_key() -> None:
 def test_transport_error_is_retried_and_redacted(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """A dropped connection is retried; the last error is raised with the key masked."""
+    """This function checks that a dropped connection is retried; the last error is raised with the key masked."""
     session.queue = [
         requests.ConnectionError(f"failed for {client.BASE_URL}?UserID={KEY}")
         for _ in range(5)
@@ -63,7 +77,7 @@ def test_transport_error_is_retried_and_redacted(
 
 
 def test_logs_never_show_key(bea: BEA, caplog: pytest.LogCaptureFixture) -> None:
-    """Debug lines leave the key out; HTTP library lines with it are masked."""
+    """This function checks that debug lines leave the key out; HTTP library lines with it are masked."""
     caplog.set_level(logging.DEBUG)
     bea.datasets()
     logging.getLogger("urllib3.connectionpool").debug(
@@ -77,7 +91,7 @@ def test_logs_never_show_key(bea: BEA, caplog: pytest.LogCaptureFixture) -> None
 
 
 def test_echoed_request_never_returned(bea: BEA) -> None:
-    """The echoed Request block (which repeats the key) is dropped."""
+    """This function checks that the echoed Request block (which repeats the key) is dropped."""
     results = bea._request("GetDatasetList")
     assert all("Request" not in r for r in results)
     assert KEY not in json.dumps(results)
@@ -87,7 +101,7 @@ def test_echoed_request_never_returned(bea: BEA) -> None:
 # Metadata
 # --------------------------------------------------------------------------- #
 def test_datasets(bea: BEA) -> None:
-    """GetDatasetList answers one row per dataset."""
+    """This function checks that GetDatasetList answers one row per dataset."""
     frame = bea.datasets()
     assert list(frame.columns) == ["DatasetName", "DatasetDescription"]
     assert "GDPbyIndustry" in set(frame["DatasetName"])
@@ -95,7 +109,7 @@ def test_datasets(bea: BEA) -> None:
 
 
 def test_metadata_is_memoised(bea: BEA, session: FakeSession) -> None:
-    """A metadata list is fetched once per client; callers get copies."""
+    """This function checks that a metadata list is fetched once per client; callers get copies."""
     first = bea.parameters("regional")
     first.loc[0, "ParameterName"] = "changed"
     second = bea.parameters("Regional")
@@ -105,7 +119,7 @@ def test_metadata_is_memoised(bea: BEA, session: FakeSession) -> None:
 
 
 def test_parameter_values(bea: BEA, session: FakeSession) -> None:
-    """GetParameterValues answers Key and Desc rows."""
+    """This function checks that GetParameterValues answers Key and Desc rows."""
     frame = bea.parameter_values("intlservtrade", "TradeDirection")
     assert list(frame["Key"]) == ["Balance", "Exports", "Imports", "SupplementalIns"]
     assert session.calls[0]["DatasetName"] == "IntlServTrade"
@@ -113,7 +127,7 @@ def test_parameter_values(bea: BEA, session: FakeSession) -> None:
 
 
 def test_parameter_values_filtered(bea: BEA, session: FakeSession) -> None:
-    """Filters travel as parameters."""
+    """This function checks that filters travel as parameters."""
     frame = bea.parameter_values_filtered("Regional", "LineCode", TableName="SAINC1")
     assert list(frame["Key"]) == ["1", "2", "3"]
     assert session.calls[0]["TargetParameter"] == "LineCode"
@@ -121,7 +135,7 @@ def test_parameter_values_filtered(bea: BEA, session: FakeSession) -> None:
 
 
 def test_filtered_not_supported_is_bea_error(bea: BEA) -> None:
-    """Error 34 (method not implemented on the dataset) becomes BEAError."""
+    """This function checks that error 34 (method not implemented on the dataset) becomes BEAError."""
     with pytest.raises(BEAError, match="34") as info:
         bea.parameter_values_filtered("NIPA", "Year", TableName="T10101")
     assert info.value.code == "34"
@@ -132,7 +146,7 @@ def test_filtered_not_supported_is_bea_error(bea: BEA) -> None:
 # Data
 # --------------------------------------------------------------------------- #
 def test_regional_default_shape(bea: BEA, session: FakeSession) -> None:
-    """BEA columns are kept; date first, numbers parsed, notes attached."""
+    """This function checks that BEA columns are kept; date first, numbers parsed, notes attached."""
     frame = bea.regional("CAINC1", 3, geo_fips="DE", year=2014)
     call = session.calls[0]
     assert call["DatasetName"] == "Regional"
@@ -151,7 +165,7 @@ def test_regional_default_shape(bea: BEA, session: FakeSession) -> None:
 
 
 def test_markers_become_nan_with_flag(bea: BEA) -> None:
-    """(D), (NA) and ... become NaN with the marker kept; commas are thousands."""
+    """This function checks that (D), (NA) and ... become NaN with the marker kept; commas are thousands."""
     frame = bea.regional("CAINC5N", 500, geo_fips="AL", year=[2023, 2024])
     assert frame["DataValue"].iloc[0] == pytest.approx(1234.0)
     assert frame["flag"].tolist()[:4] == [pd.NA, "(D)", "(NA)", "..."]
@@ -163,7 +177,7 @@ def test_markers_become_nan_with_flag(bea: BEA) -> None:
 
 
 def test_nipa_tidy(bea: BEA, session: FakeSession) -> None:
-    """NIPA in the tidy shape: SeriesCode is the variable, frequency is derived."""
+    """This function checks NIPA in the tidy shape: SeriesCode is the variable, frequency is derived."""
     frame = bea.nipa("T10101", frequency=["A", "Q"], year=[2023, 2024], tidy=True)
     assert session.calls[0]["Frequency"] == "A,Q"
     assert list(frame.columns) == [
@@ -195,7 +209,7 @@ def test_nipa_tidy(bea: BEA, session: FakeSession) -> None:
 
 
 def test_monthly_periods_and_commas(bea: BEA) -> None:
-    """2024M07 parses to July; 24,563,101 to a number; UNIT_MULT is exposed."""
+    """This function checks that 2024M07 parses to July; 24,563,101 to a number; UNIT_MULT is exposed."""
     frame = bea.nipa("T20600", frequency="M", year=2024)
     assert frame["date"].dt.month.tolist() == [7, 8, 9]
     assert frame["DataValue"].iloc[0] == pytest.approx(24563101.0)
@@ -206,7 +220,7 @@ def test_monthly_periods_and_commas(bea: BEA) -> None:
 
 
 def test_ita_tidy(bea: BEA) -> None:
-    """ITA: TimeSeriesId is the variable, Frequency kept, Year dropped, blanks NaN."""
+    """This function checks ITA: TimeSeriesId is the variable, Frequency kept, Year dropped, blanks NaN."""
     frame = bea.ita("BalGds", "China", "A", [2011, 2012, 2013], tidy=True)
     assert "year" not in frame.columns
     assert frame["frequency"].unique().tolist() == ["A"]
@@ -218,7 +232,7 @@ def test_ita_tidy(bea: BEA) -> None:
 
 
 def test_gdp_by_industry_list_results(bea: BEA, session: FakeSession) -> None:
-    """GDPbyIndustry sends Results as a list and periods as Year and Quarter."""
+    """This function checks that GDPbyIndustry sends Results as a list and periods as Year and Quarter."""
     frame = bea.gdp_by_industry(1, ["A", "Q"], 2024, ["11", "GDP"])
     assert session.calls[0]["Industry"] == "11,GDP"
     assert frame["date"].tolist() == [
@@ -235,13 +249,13 @@ def test_gdp_by_industry_list_results(bea: BEA, session: FakeSession) -> None:
 
 
 def test_gdp_by_industry_error_detail(bea: BEA) -> None:
-    """An error inside a list of Results, with its ErrorDetail, is raised."""
+    """This function checks that an error inside a list of Results, with its ErrorDetail, is raised."""
     with pytest.raises(BEAError, match="No data exist for selected criteria"):
         bea.gdp_by_industry(1, "A", 2024, "NONE")
 
 
 def test_other_helpers_send_their_parameters(bea: BEA, session: FakeSession) -> None:
-    """IIP, IntlServTrade and IntlServSTA send BEA's parameter names."""
+    """This function checks that IIP, IntlServTrade and IntlServSTA send BEA's parameter names."""
     with pytest.raises(BEAError):  # the fake has no data for these
         bea.iip("FinAssetsExclFinDeriv", "Pos", "A", 2024)
     with pytest.raises(BEAError):
@@ -257,7 +271,7 @@ def test_other_helpers_send_their_parameters(bea: BEA, session: FakeSession) -> 
 
 
 def test_none_parameters_are_left_out(bea: BEA, session: FakeSession) -> None:
-    """A helper's None parameters are not sent (BEA's defaults apply)."""
+    """This function checks that a helper's None parameters are not sent (BEA's defaults apply)."""
     bea.ita("BalGds")
     assert set(session.calls[0]) == {
         "UserID",
@@ -269,7 +283,7 @@ def test_none_parameters_are_left_out(bea: BEA, session: FakeSession) -> None:
 
 
 def test_empty_data(bea: BEA, session: FakeSession) -> None:
-    """An answer without Data gives empty frames in both shapes."""
+    """This function checks that an answer without Data gives empty frames in both shapes."""
     session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {"Data": []}}}
     frame = bea.nipa("T10101", "A", 2024)
     assert frame.empty
@@ -280,14 +294,14 @@ def test_empty_data(bea: BEA, session: FakeSession) -> None:
 
 
 def test_as_polars(bea: BEA) -> None:
-    """as_polars returns a polars frame."""
+    """This function checks that as_polars returns a polars frame."""
     frame = bea.nipa("T10101", "A", 2024, tidy=True, as_polars=True)
     assert type(frame).__module__.startswith("polars")
     assert frame.height == 8
 
 
 def test_get_data_any_dataset(bea: BEA, session: FakeSession) -> None:
-    """get_data takes BEA's parameter names for any dataset."""
+    """This function checks that get_data takes BEA's parameter names for any dataset."""
     frame = bea.get_data("nipa", TableName="T10101", Frequency="A", Year=2024)
     assert session.calls[0]["DatasetName"] == "NIPA"
     assert not frame.empty
@@ -297,7 +311,7 @@ def test_get_data_any_dataset(bea: BEA, session: FakeSession) -> None:
 # Errors
 # --------------------------------------------------------------------------- #
 def test_invalid_userid_at_http_200(bea: BEA, session: FakeSession) -> None:
-    """An error in the body of an HTTP 200 answer is raised and counted."""
+    """This function checks that an error in the body of an HTTP 200 answer is raised and counted."""
     with pytest.raises(BEAError, match="Invalid API UserId") as info:
         bea.get_data("Unknown")
     assert info.value.code == "1"
@@ -307,7 +321,7 @@ def test_invalid_userid_at_http_200(bea: BEA, session: FakeSession) -> None:
 def test_lockout_is_retried_after_retry_after(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """A 429 (error 7) is waited out by its Retry-After, then retried."""
+    """This function checks that a 429 (error 7) is waited out by its Retry-After, then retried."""
     session.queue = [
         _response(json.dumps(_load("error_lockout.json")), 429, {"Retry-After": "59"})
     ]
@@ -318,7 +332,7 @@ def test_lockout_is_retried_after_retry_after(
 
 
 def test_lockout_too_long_raises(bea: BEA, session: FakeSession) -> None:
-    """A Retry-After beyond 120 s is not waited out: BEAError says so."""
+    """This function checks that a Retry-After beyond 120 s is not waited out: BEAError says so."""
     session.queue = [
         _response(json.dumps(_load("error_lockout.json")), 429, {"Retry-After": "600"})
     ]
@@ -330,14 +344,14 @@ def test_lockout_too_long_raises(bea: BEA, session: FakeSession) -> None:
 
 
 def test_lockout_without_retry_after(bea: BEA, session: FakeSession) -> None:
-    """Error 7 at HTTP 200 still explains the lockout."""
+    """This function checks that error 7 at HTTP 200 still explains the lockout."""
     session.overrides["datasets.json"] = _load("error_lockout.json")
     with pytest.raises(BEAError, match="locks the UserID out for a while\\."):
         bea.datasets()
 
 
 def test_error_directly_under_beaapi(bea: BEA, session: FakeSession) -> None:
-    """An Error object directly under BEAAPI is found too."""
+    """This function checks that an Error object directly under BEAAPI is found too."""
     session.overrides["datasets.json"] = {
         "BEAAPI": {"Error": {"APIErrorCode": "3", "APIErrorDescription": "Bad."}}
     }
@@ -346,7 +360,7 @@ def test_error_directly_under_beaapi(bea: BEA, session: FakeSession) -> None:
 
 
 def test_non_json_answer(bea: BEA, session: FakeSession) -> None:
-    """A 200 answer that is not JSON is a BEAError, with the key masked."""
+    """This function checks that a 200 answer that is not JSON is a BEAError, with the key masked."""
     session.queue = [_response(f"<html>oops UserID={KEY}</html>")]
     with pytest.raises(BEAError, match="not JSON") as info:
         bea.datasets()
@@ -354,7 +368,7 @@ def test_non_json_answer(bea: BEA, session: FakeSession) -> None:
 
 
 def test_http_error_without_bea_error(bea: BEA, session: FakeSession) -> None:
-    """A 404 without a BEA error object raises HTTPError, key masked."""
+    """This function checks that a 404 without a BEA error object raises HTTPError, key masked."""
     session.queue = [_response("not found", 404)]
     with pytest.raises(requests.HTTPError) as info:
         bea.datasets()
@@ -365,14 +379,14 @@ def test_http_error_without_bea_error(bea: BEA, session: FakeSession) -> None:
 # Limits
 # --------------------------------------------------------------------------- #
 def test_requests_are_spaced_to_the_limit(bea: BEA, clock: _Clock) -> None:
-    """Two requests leave 0.6 s apart (100 a minute)."""
+    """This function checks that two requests leave 0.6 s apart (100 a minute)."""
     bea.datasets()
     bea.parameters("Regional")
     assert clock.sleeps == [pytest.approx(0.6)]
 
 
 def test_faster_rate_is_refused() -> None:
-    """A rate above 100 a minute raises RateLimitError; a slower one is fine."""
+    """This function checks that a rate above 100 a minute raises RateLimitError; a slower one is fine."""
     with pytest.raises(RateLimitError):
         BEA(requests_per_second=2.0)
     assert BEA(requests_per_second=1.0)._throttle.interval == pytest.approx(1.0)
@@ -381,7 +395,7 @@ def test_faster_rate_is_refused() -> None:
 def test_errors_limit_stops_before_sending(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """After 30 errors in a minute no request is sent; the window then frees up."""
+    """This function checks that after 30 errors in a minute no request is sent; the window then frees up."""
     for _ in range(30):
         bea._meter.record_error()
     with pytest.raises(QuotaExhausted, match="30 errors a minute"):
@@ -394,7 +408,7 @@ def test_errors_limit_stops_before_sending(
 def test_bytes_limit_stops_before_sending(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """After 100 MB in a minute no request is sent; the window then frees up."""
+    """This function checks that after 100 MB in a minute no request is sent; the window then frees up."""
     bea._meter.record_bytes(60_000_000)
     bea.datasets()  # below the limit: sent
     bea._meter.record_bytes(40_000_000)
@@ -407,14 +421,14 @@ def test_bytes_limit_stops_before_sending(
 
 
 def test_bytes_are_counted_per_answer(bea: BEA) -> None:
-    """Every answer's body counts towards the byte limit."""
+    """This function checks that every answer's body counts towards the byte limit."""
     bea.datasets()
     size = len(json.dumps(_load("datasets.json")).encode())
     assert sum(n for _, n in bea._meter.received) == size
 
 
 def test_meter_is_shared_by_clients(session: FakeSession) -> None:
-    """Two clients draw on one meter, as BEA counts per UserID."""
+    """This function checks that two clients draw on one meter, as BEA counts per UserID."""
     first, second = BEA(session=session), BEA(session=session)
     assert first._meter is second._meter
 
@@ -422,7 +436,7 @@ def test_meter_is_shared_by_clients(session: FakeSession) -> None:
 def test_error_limit_applies_to_retries(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """Retries check the limits too: a 503 storm stops once 30 errors are counted."""
+    """This function checks that retries check the limits too: a 503 storm stops once 30 errors are counted."""
     for _ in range(28):
         bea._meter.record_error()
     session.queue = [_response("busy", 503) for _ in range(5)]
@@ -444,7 +458,7 @@ def test_error_limit_applies_to_retries(
     ],
 )
 def test_writers(bea: BEA, tmp_path: Path, method: str, suffix: str) -> None:
-    """Each writer fetches and writes its format."""
+    """This function checks that each writer fetches and writes its format."""
     path = getattr(bea, method)(
         tmp_path / f"nipa{suffix}",
         "NIPA",
@@ -459,7 +473,7 @@ def test_writers(bea: BEA, tmp_path: Path, method: str, suffix: str) -> None:
 
 
 def test_update_csv_cycle(bea: BEA, session: FakeSession, tmp_path: Path) -> None:
-    """First run writes all, a second adds nothing, a revision is upserted."""
+    """This function checks that first run writes all, a second adds nothing, a revision is upserted."""
     path = tmp_path / "nipa.csv"
     args = {"TableName": "T10101", "Frequency": "A,Q", "Year": 2024}
     assert len(bea.update_csv(path, "NIPA", **args)) == 8
@@ -476,7 +490,7 @@ def test_update_csv_cycle(bea: BEA, session: FakeSession, tmp_path: Path) -> Non
 
 
 def test_update_csv_tidy(bea: BEA, tmp_path: Path) -> None:
-    """The tidy shape keys on dimensions, variable and date."""
+    """This function checks that the tidy shape keys on dimensions, variable and date."""
     path = tmp_path / "ita.csv"
     assert len(bea.update_csv(path, "ITA", Indicator="BalGds", tidy=True)) == 3
     assert bea.update_csv(path, "ITA", Indicator="BalGds", tidy=True).empty
@@ -485,7 +499,7 @@ def test_update_csv_tidy(bea: BEA, tmp_path: Path) -> None:
 
 
 def test_update_csv_empty_fetch(bea: BEA, session: FakeSession, tmp_path: Path) -> None:
-    """Nothing fetched: no file is written."""
+    """This function checks that when nothing is fetched, no file is written."""
     session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {}}}
     path = tmp_path / "none.csv"
     assert bea.update_csv(path, "NIPA", TableName="T10101", Year=2024).empty
@@ -493,7 +507,7 @@ def test_update_csv_empty_fetch(bea: BEA, session: FakeSession, tmp_path: Path) 
 
 
 def test_new_observations(bea: BEA, session: FakeSession) -> None:
-    """Only rows missing from (or revised since) the earlier extract come back."""
+    """This function checks that only rows missing from (or revised since) the earlier extract come back."""
     args: dict[str, Any] = {"TableName": "T10101", "Frequency": "A,Q", "Year": 2024}
     have = bea.get_data("NIPA", **args)
     assert bea.new_observations(have.iloc[:6], "NIPA", **args).shape[0] == 2
@@ -508,25 +522,25 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #
 def test_empty_key_reads_the_environment() -> None:
-    """``api_key=""`` falls back to ``BEA_API_KEY``, as ``None`` does."""
+    """This function checks that ``api_key=""`` falls back to ``BEA_API_KEY``, as ``None`` does."""
     assert "key=set" in repr(BEA(api_key=""))
 
 
 def test_repr_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repr reads ``BEA(key=missing, timeout=...)`` without a key."""
+    """This function checks that the repr reads ``BEA(key=missing, timeout=...)`` without a key."""
     monkeypatch.delenv("BEA_API_KEY")
     assert repr(BEA(timeout=30.0)) == "BEA(key=missing, timeout=30.0)"
 
 
 def test_built_session_names_the_package() -> None:
-    """A session the client creates carries the package's User-Agent."""
+    """This function checks that a session the client creates carries the package's User-Agent."""
     agent = BEA().session.headers["User-Agent"]
     assert agent == client._USER_AGENT
     assert "pybea-client/0.1" in client._USER_AGENT
 
 
 def test_a_callers_session_keeps_its_user_agent() -> None:
-    """A caller's session with its own User-Agent is left alone."""
+    """This function checks that a caller's session with its own User-Agent is left alone."""
     session = WrapkitSession(WrapkitResponse(json=_load("datasets.json")))
     session.headers["User-Agent"] = "caller-agent/1.0"
     BEA(session=session).datasets()
@@ -538,7 +552,7 @@ def test_a_callers_session_keeps_its_user_agent() -> None:
 def test_request_line_leaves_out_the_key(
     bea: BEA, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The DEBUG request line names the endpoint and its parameters, not the key."""
+    """This function checks that the DEBUG request line names the endpoint and its parameters, not the key."""
     caplog.set_level(logging.DEBUG, logger="pybea")
     bea.datasets()
     lines = [r.getMessage() for r in caplog.records if r.name == "pybea"]
@@ -550,7 +564,7 @@ def test_request_line_leaves_out_the_key(
 def test_retried_answers_count_their_bytes(
     bea: BEA, session: FakeSession, clock: _Clock
 ) -> None:
-    """Every attempt's body counts towards the byte limit, retries included."""
+    """This function checks that every attempt's body counts towards the byte limit, retries included."""
     session.queue = [_response("busy!", 503)]
     bea.datasets()
     size = len(json.dumps(_load("datasets.json")).encode())

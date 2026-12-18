@@ -1,5 +1,5 @@
 """
-Turning BEA's data rows into DataFrames (no HTTP).
+This module turns BEA's data rows into DataFrames (no HTTP).
 
 Values arrive as text formatted with commas, and suppressed or missing cells
 carry markers such as ``(D)`` or ``(NA)``: they become NaN, with the marker
@@ -8,26 +8,31 @@ become dates, and the opt-in tidy shape puts the series code into
 ``variable`` and the number into ``value``.
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import re  # Recognises period labels and quarter codes.
-from itertools import starmap
-from typing import TYPE_CHECKING, Any
+import re  # For recognising period labels and quarter codes
+from itertools import starmap  # For building the period labels
+from typing import TYPE_CHECKING, Any  # For type hints
 
-import pandas as pd  # The tabular data type returned throughout.
+import pandas as pd  # For building and reshaping the DataFrames
 
 # Shared plumbing of the wrappers (logging, throttle, retries, CLI, frames).
-from wrapkit.frames import as_polars as _to_polars
-from wrapkit.frames import empty_tidy, period_start, snake, tidy_frame
+from wrapkit.frames import as_polars as _to_polars  # For the polars conversion
+from wrapkit.frames import (
+    empty_tidy,  # For the empty tidy frame
+    period_start,  # For the period start dates
+    snake,  # For snake-case dimension names
+    tidy_frame,  # For the shared tidy shape
+)
 
-from pybea.parsing import _records
+from pybea.parsing import _records  # For the data records of an answer
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence  # For argument types
 
     # polars is an optional extra, imported lazily at runtime (as_polars).
-    import polars as pl
+    import polars as pl  # For the polars return type
 
 
 # Columns of a GetData row that are not dimensions of the tidy shape.
@@ -67,7 +72,7 @@ _FREQUENCY_OF = (
 
 def _numbers(values: pd.Series) -> tuple[pd.Series, pd.Series]:
     """
-    Parse BEA's value text into numbers, keeping the markers.
+    This function parses BEA's value text into numbers, keeping the markers.
 
     Commas are thousands separators (``"1,234.5"``). Markers such as
     ``(D)`` (suppressed), ``(NA)`` (not available), ``(NM)`` or ``...``
@@ -91,7 +96,7 @@ def _numbers(values: pd.Series) -> tuple[pd.Series, pd.Series]:
 
 def _period_label(row_year: object, quarter: object) -> str:
     """
-    Build a period label from GDPbyIndustry's ``Year`` and ``Quarter``.
+    This function builds a period label from GDPbyIndustry's ``Year`` and ``Quarter``.
 
     Annual rows repeat the year (or leave the quarter blank); quarterly rows
     carry ``I`` to ``IV`` (or ``1`` to ``4``).
@@ -110,7 +115,7 @@ def _period_label(row_year: object, quarter: object) -> str:
 
 def _labels(frame: pd.DataFrame) -> pd.Series:
     """
-    Return the period label of each row.
+    This function returns the period label of each row.
 
     Args:
         frame (pd.DataFrame): The raw rows.
@@ -133,7 +138,7 @@ def _labels(frame: pd.DataFrame) -> pd.Series:
 
 def _start(label: str) -> pd.Timestamp | None:
     """
-    Return the start of one period label, or ``None`` when it cannot be read.
+    This function returns the start of one period label, or ``None`` when it cannot be read.
 
     Args:
         label (str): The label.
@@ -149,7 +154,7 @@ def _start(label: str) -> pd.Timestamp | None:
 
 def _dates(labels: pd.Series) -> pd.Series:
     """
-    Parse period labels (``2024``, ``2024Q3``, ``2024M07``) into start dates.
+    This function parses period labels (``2024``, ``2024Q3``, ``2024M07``) into start dates.
 
     Args:
         labels (pd.Series): The labels.
@@ -164,7 +169,7 @@ def _dates(labels: pd.Series) -> pd.Series:
 
 def _frequency(label: object) -> str | None:
     """
-    Tell the frequency of a period label.
+    This function tells the frequency of a period label.
 
     Args:
         label (object): ``2024``, ``2024Q3``, ``2024M07`` or anything else.
@@ -181,7 +186,7 @@ def _frequency(label: object) -> str | None:
 
 def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
     """
-    Build the default-shape frame of a GetData answer.
+    This function builds the default-shape frame of a GetData answer.
 
     BEA's columns are kept as they come. A parsed ``date`` goes first,
     ``DataValue`` becomes float64 (markers in a ``flag`` column right after
@@ -220,7 +225,7 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
 def _variable_column(frame: pd.DataFrame) -> str | None:
     """
-    Pick the column that names the series.
+    This function picks the column that names the series.
 
     Args:
         frame (pd.DataFrame): A default-shape frame.
@@ -235,7 +240,7 @@ def _variable_column(frame: pd.DataFrame) -> str | None:
 
 def _dimension_map(frame: pd.DataFrame, variable: str | None) -> dict[str, str]:
     """
-    Map a default-shape frame's descriptive columns to tidy dimension names.
+    This function maps a default-shape frame's descriptive columns to tidy dimension names.
 
     Args:
         frame (pd.DataFrame): A default-shape frame.
@@ -254,7 +259,7 @@ def _dimension_map(frame: pd.DataFrame, variable: str | None) -> dict[str, str]:
 
 def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
     """
-    Reshape a default-shape frame into the shared tidy shape.
+    This function reshapes a default-shape frame into the shared tidy shape.
 
     The descriptive columns become snake_case dimensions; a ``frequency``
     dimension is added from the period label when BEA sends none (NIPA mixes
@@ -314,7 +319,7 @@ def _finish(
     frame: pd.DataFrame, dataset: str, *, tidy: bool, as_polars: bool
 ) -> pd.DataFrame | pl.DataFrame:
     """
-    Apply the opt-in output options to a default-shape result.
+    This function applies the opt-in output options to a default-shape result.
 
     Args:
         frame (pd.DataFrame): The default-shape result.

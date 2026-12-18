@@ -1,5 +1,5 @@
 """
-Client for the U.S. Bureau of Economic Analysis (BEA) Data API.
+This module provides the client for the U.S. Bureau of Economic Analysis (BEA) Data API.
 
 BEA serves its statistics (the National Income and Product Accounts, GDP by
 industry, the regional accounts, international transactions, the international
@@ -40,52 +40,52 @@ Example:
     >>> bea.regional("CAINC1", line_code=3, geo_fips="DE", year=2024)
 """
 
-from __future__ import annotations
+from __future__ import annotations  # For postponed evaluation of annotations
 
-import collections  # Rolling windows of bytes and errors.
-import os  # Reads the BEA_API_KEY environment variable.
-import threading  # Guards the shared byte and error windows.
-import time  # The clock of the rolling windows.
-from pathlib import Path  # Paths of the files written.
-from typing import TYPE_CHECKING, Any, Literal, overload, override
+import collections  # For the rolling windows of bytes and errors
+import os  # For the BEA_API_KEY environment variable
+import threading  # For guarding the shared byte and error windows
+import time  # For the clock of the rolling windows
+from pathlib import Path  # For the output file paths
+from typing import TYPE_CHECKING, Any, Literal, overload, override  # For type hints
 
-import pandas as pd  # The tabular data type returned throughout.
-import requests  # HTTP client for the BEA API.
+import pandas as pd  # For the DataFrames the client returns
+import requests  # For the session, its responses and HTTP errors
 
 # Shared plumbing of the wrappers (client base class, logging, throttle,
 # retries, CLI, frames).
-from wrapkit.client import BaseClient
+from wrapkit.client import BaseClient  # For the shared client base
 from wrapkit.http import (
-    QuotaExhausted,
-    RateLimit,
-    Throttle,
-    user_agent,
+    QuotaExhausted,  # For the error raised when a budget is spent
+    RateLimit,  # For the request limit
+    Throttle,  # For the throttle the byte and error budgets extend
+    user_agent,  # For the package User-Agent
 )
-from wrapkit.incremental import read_existing, select_new, upsert
-from wrapkit.io import write_frame
-from wrapkit.log import package_logger
+from wrapkit.incremental import read_existing, select_new, upsert  # For the CSV updates
+from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
+from wrapkit.log import package_logger  # For the package logger
 
-from pybea.exceptions import BEAError
+from pybea.exceptions import BEAError  # For the API error type
 from pybea.frames import (
-    _LABEL,
-    _NOTE,
-    _TIDY_EXTRAS,
-    _UNIT,
-    _UNIT_MULT,
-    _VALUE,
-    _data_frame,
-    _finish,
+    _LABEL,  # For the label column
+    _NOTE,  # For the note column
+    _TIDY_EXTRAS,  # For the extra tidy columns
+    _UNIT,  # For the unit column
+    _UNIT_MULT,  # For the unit multiplier column
+    _VALUE,  # For the value column
+    _data_frame,  # For the default data frame
+    _finish,  # For the opt-in output options
 )
-from pybea.parsing import _api_error, _records, _results
-from pybea.query import _dataset, _query
+from pybea.parsing import _api_error, _records, _results  # For reading the API answers
+from pybea.query import _dataset, _query  # For dataset names and query parameters
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Sequence  # For argument types
 
     # polars is an optional extra, imported lazily at runtime (as_polars).
-    import polars as pl
-    from wrapkit.io import FrameFormat
+    import polars as pl  # For the polars return type
+    from wrapkit.io import FrameFormat  # For the output format type
 
 
 # Package name, also the logger name.
@@ -158,7 +158,7 @@ _log = package_logger(_PACKAGE)
 # --------------------------------------------------------------------------- #
 class _Meter:
     """
-    Rolling 60-second counts of the bytes received and the errors caused.
+    This class keeps rolling 60-second counts of the bytes received and the errors caused.
 
     wrapkit's throttle spaces requests but cannot count bytes or errors, the
     other two limits BEA applies per UserID. One meter per host is shared by
@@ -166,14 +166,14 @@ class _Meter:
     """
 
     def __init__(self) -> None:
-        """Start with empty windows."""
+        """This method starts with empty windows."""
         self.lock = threading.Lock()
         self.received: collections.deque[tuple[float, int]] = collections.deque()
         self.errors: collections.deque[float] = collections.deque()
 
     def _prune(self, now: float) -> None:
         """
-        Drop entries older than the window.
+        This method drops entries older than the window.
 
         Args:
             now (float): The current monotonic time.
@@ -186,7 +186,7 @@ class _Meter:
 
     def check(self) -> None:
         """
-        Raise when another request could trip BEA's lockout.
+        This method raises when another request could trip BEA's lockout.
 
         Raises:
             QuotaExhausted: If the last 60 seconds hold
@@ -218,7 +218,7 @@ class _Meter:
 
     def record_bytes(self, size: int) -> None:
         """
-        Count the body of one answer.
+        This method counts the body of one answer.
 
         Args:
             size (int): Its length in bytes.
@@ -227,13 +227,13 @@ class _Meter:
             self.received.append((time.monotonic(), size))
 
     def record_error(self) -> None:
-        """Count one error answer."""
+        """This method counts one error answer."""
         with self.lock:
             self.errors.append(time.monotonic())
 
     def count(self, response: requests.Response) -> None:
         """
-        Count an answer as it arrives.
+        This method counts an answer as it arrives.
 
         Every attempt passes here, retries included: its body counts towards
         the byte limit and an HTTP error status towards the error limit. An
@@ -255,7 +255,7 @@ _METERS_LOCK = threading.Lock()
 
 def _meter(key: str) -> _Meter:
     """
-    Return the shared meter of a host, creating it once.
+    This function returns the shared meter of a host, creating it once.
 
     Args:
         key (str): The host.
@@ -268,11 +268,11 @@ def _meter(key: str) -> _Meter:
 
 
 class _BEAThrottle(Throttle):
-    """A throttle held to :data:`BEA_LIMIT` that also checks the byte and error limits."""
+    """This class is a throttle held to :data:`BEA_LIMIT` that also checks the byte and error limits."""
 
     def __init__(self, requests_per_second: float | None, meter: _Meter) -> None:
         """
-        Set the rate and the meter.
+        This method sets the rate and the meter.
 
         Args:
             requests_per_second (float | None): The caller's rate, at most
@@ -284,7 +284,7 @@ class _BEAThrottle(Throttle):
         self.meter = meter
 
     def wait(self) -> None:
-        """Check the byte and error limits, then wait for the request's turn."""
+        """This method checks the byte and error limits, then waits for the request's turn."""
         self.meter.check()
         super().wait()
 
@@ -294,7 +294,7 @@ class _BEAThrottle(Throttle):
 # --------------------------------------------------------------------------- #
 class BEA(BaseClient):
     """
-    Client for the BEA Data API.
+    This class is a client for the BEA Data API.
 
     One instance lists the datasets, their parameters and the values those
     take, fetches data into pandas (or polars) DataFrames, writes them to
@@ -351,7 +351,7 @@ class BEA(BaseClient):
         session: requests.Session | None = None,
     ) -> None:
         """
-        Set up the client; no request is made.
+        This method sets up the client; no request is made.
 
         Args:
             api_key (str | None): UserID, or ``None`` to read ``BEA_API_KEY``.
@@ -377,7 +377,7 @@ class BEA(BaseClient):
 
     def __repr__(self) -> str:
         """
-        Describe the client without the key.
+        This method describes the client without the key.
 
         Returns:
             str: ``BEA(key=set)`` or ``BEA(key=missing)``.
@@ -391,7 +391,7 @@ class BEA(BaseClient):
     @override
     def _resolve_key(self, api_key: str | None) -> str | None:
         """
-        Return the UserID: ``api_key``, else ``BEA_API_KEY``, else ``None``.
+        This method returns the UserID: ``api_key``, else ``BEA_API_KEY``, else ``None``.
 
         An empty ``api_key`` reads the environment too.
 
@@ -406,7 +406,7 @@ class BEA(BaseClient):
     @override
     def _user_agent(self) -> str:
         """
-        Return the User-Agent a session the client creates sends.
+        This method returns the User-Agent a session the client creates sends.
 
         Returns:
             str: wrapkit's browser-like User-Agent naming ``pybea-client``.
@@ -416,7 +416,7 @@ class BEA(BaseClient):
     @override
     def _on_answer(self, resp: requests.Response, attempt: int) -> None:
         """
-        Count every answer towards the byte and error limits, retries included.
+        This method counts every answer towards the byte and error limits, retries included.
 
         Args:
             resp (requests.Response): The answer.
@@ -428,7 +428,7 @@ class BEA(BaseClient):
     @override
     def _check(self, resp: requests.Response, label: str) -> None:
         """
-        Turn BEA's error objects, HTTP errors and non-JSON answers into errors.
+        This method turns BEA's error objects, HTTP errors and non-JSON answers into errors.
 
         An error object in an HTTP 200 answer is counted towards the error
         limit here (:meth:`_on_answer` counts only HTTP errors).
@@ -484,7 +484,7 @@ class BEA(BaseClient):
         self, method: str, extra: Iterable[tuple[str, str]] = ()
     ) -> list[tuple[str, str]]:
         """
-        Build a request's parameters, the key first.
+        This method builds a request's parameters, the key first.
 
         Args:
             method (str): The API method.
@@ -514,7 +514,7 @@ class BEA(BaseClient):
         self, method: str, extra: Sequence[tuple[str, str]] = ()
     ) -> list[dict[str, Any]]:
         """
-        Make one request and return its ``Results`` objects.
+        This method makes one request and returns its ``Results`` objects.
 
         The single choke point: it adds the key and sends the request through
         BaseClient's ``_send``, which waits on the throttle and the byte and
@@ -551,7 +551,7 @@ class BEA(BaseClient):
         field: str,
     ) -> pd.DataFrame:
         """
-        Fetch one metadata list, once per client.
+        This method fetches one metadata list, once per client.
 
         Args:
             key (tuple[str, ...]): The memo key.
@@ -573,7 +573,7 @@ class BEA(BaseClient):
     # ------------------------------------------------------------------ #
     def datasets(self) -> pd.DataFrame:
         """
-        List the datasets the API offers (``GetDatasetList``).
+        This method lists the datasets the API offers (``GetDatasetList``).
 
         Returns:
             pd.DataFrame: Columns ``DatasetName`` and ``DatasetDescription``.
@@ -582,7 +582,7 @@ class BEA(BaseClient):
 
     def parameters(self, dataset: str) -> pd.DataFrame:
         """
-        List a dataset's parameters (``GetParameterList``).
+        This method lists a dataset's parameters (``GetParameterList``).
 
         Args:
             dataset (str): The dataset, e.g. ``"NIPA"`` (any case).
@@ -603,7 +603,7 @@ class BEA(BaseClient):
 
     def parameter_values(self, dataset: str, parameter: str) -> pd.DataFrame:
         """
-        List the values a parameter takes (``GetParameterValues``).
+        This method lists the values a parameter takes (``GetParameterValues``).
 
         Args:
             dataset (str): The dataset.
@@ -626,7 +626,7 @@ class BEA(BaseClient):
         self, dataset: str, target_parameter: str, **filters: object
     ) -> pd.DataFrame:
         """
-        List a parameter's values given other parameters (``GetParameterValuesFiltered``).
+        This method lists a parameter's values given other parameters (``GetParameterValuesFiltered``).
 
         Not every dataset supports it; BEA answers error 34 for those, raised
         as :class:`BEAError`.
@@ -683,7 +683,7 @@ class BEA(BaseClient):
         **params: object,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch data from any dataset (``GetData``).
+        This method fetches data from any dataset (``GetData``).
 
         Parameters go by BEA's names (see :meth:`parameters`); several values
         may be a list (joined with commas). Avoid ``ALL`` or ``X`` on more
@@ -711,7 +711,7 @@ class BEA(BaseClient):
         self, dataset: str, *, tidy: bool, as_polars: bool, **params: object
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch data; the untyped-overload body of :meth:`get_data`.
+        This method fetches data; the untyped-overload body of :meth:`get_data`.
 
         Args:
             dataset (str): The dataset.
@@ -760,7 +760,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch a National Income and Product Accounts table (dataset ``NIPA``).
+        This method fetches a National Income and Product Accounts table (dataset ``NIPA``).
 
         Args:
             table_name (str): The table, e.g. ``"T10101"`` (see
@@ -818,7 +818,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch GDP by industry tables (dataset ``GDPbyIndustry``).
+        This method fetches GDP by industry tables (dataset ``GDPbyIndustry``).
 
         Args:
             table_id (object): One table id (e.g. ``1``, value added by
@@ -879,7 +879,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch International Transactions Accounts data (dataset ``ITA``).
+        This method fetches International Transactions Accounts data (dataset ``ITA``).
 
         Give one indicator with any areas, or one area with any indicators.
         ``None`` leaves a parameter to BEA's default (``AllCountries`` for
@@ -941,7 +941,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch International Investment Position data (dataset ``IIP``).
+        This method fetches International Investment Position data (dataset ``IIP``).
 
         Give one type of investment with any years, or one year with any
         types. ``None`` leaves a parameter to BEA's default (``ALL``).
@@ -1006,7 +1006,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch international trade in services (dataset ``IntlServTrade``).
+        This method fetches international trade in services (dataset ``IntlServTrade``).
 
         Give one type of service with any areas, or one area with any types.
         ``None`` leaves a parameter to BEA's default.
@@ -1075,7 +1075,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch services supplied through affiliates (dataset ``IntlServSTA``).
+        This method fetches services supplied through affiliates (dataset ``IntlServSTA``).
 
         ``None`` leaves a parameter to BEA's default.
 
@@ -1137,7 +1137,7 @@ class BEA(BaseClient):
         as_polars: bool = False,
     ) -> pd.DataFrame | pl.DataFrame:
         """
-        Fetch a regional accounts statistic (dataset ``Regional``).
+        This method fetches a regional accounts statistic (dataset ``Regional``).
 
         Args:
             table_name (str): The table, e.g. ``"CAINC1"`` or ``"SAGDP2"``.
@@ -1170,7 +1170,7 @@ class BEA(BaseClient):
         self, path: str | Path, fmt: FrameFormat, dataset: str, params: dict[str, Any]
     ) -> Path:
         """
-        Fetch data and write it in one format.
+        This method fetches data and writes it in one format.
 
         Args:
             path (str | Path): The destination.
@@ -1189,7 +1189,7 @@ class BEA(BaseClient):
 
     def to_csv(self, path: str | Path, dataset: str, **params: Any) -> Path:
         """
-        Fetch data and write a CSV file.
+        This method fetches data and writes a CSV file.
 
         Args:
             path (str | Path): The destination.
@@ -1204,7 +1204,7 @@ class BEA(BaseClient):
 
     def to_excel(self, path: str | Path, dataset: str, **params: Any) -> Path:
         """
-        Fetch data and write an Excel (.xlsx) workbook.
+        This method fetches data and writes an Excel (.xlsx) workbook.
 
         Args:
             path (str | Path): The destination.
@@ -1218,7 +1218,7 @@ class BEA(BaseClient):
 
     def to_parquet(self, path: str | Path, dataset: str, **params: Any) -> Path:
         """
-        Fetch data and write a Parquet file.
+        This method fetches data and writes a Parquet file.
 
         Args:
             path (str | Path): The destination.
@@ -1232,7 +1232,7 @@ class BEA(BaseClient):
 
     def to_json(self, path: str | Path, dataset: str, **params: Any) -> Path:
         """
-        Fetch data and write a JSON file (one record per row).
+        This method fetches data and writes a JSON file (one record per row).
 
         Args:
             path (str | Path): The destination.
@@ -1250,7 +1250,7 @@ class BEA(BaseClient):
     @staticmethod
     def _row_key(frame: pd.DataFrame, *, tidy: bool) -> tuple[list[str], list[str]]:
         """
-        Return a frame's key columns and the columns compared for revisions.
+        This method returns a frame's key columns and the columns compared for revisions.
 
         In the default shape the key is every BEA column but the value, the
         unit, the multiplier, the note references and the labels (the
@@ -1287,7 +1287,7 @@ class BEA(BaseClient):
         **params: Any,
     ) -> pd.DataFrame:
         """
-        Fetch only the rows missing from an earlier extract.
+        This method fetches only the rows missing from an earlier extract.
 
         Args:
             existing (pd.DataFrame | str | Path): The earlier extract, as a
@@ -1315,7 +1315,7 @@ class BEA(BaseClient):
 
     def update_csv(self, path: str | Path, dataset: str, **params: Any) -> pd.DataFrame:
         """
-        Create or update a long CSV with the new and revised rows.
+        This method creates or updates a long CSV with the new and revised rows.
 
         The first run writes the whole extract. Later runs upsert on the row
         key (see :meth:`new_observations`): new rows are added, revised
