@@ -2,11 +2,11 @@
 *This project is independent and not affiliated with or endorsed by the U.S. Bureau of Economic Analysis (BEA).*
 *It was built to make research data extraction from the U.S. Bureau of Economic Analysis (BEA) less burdensome and more reproducible: every request is rate-limited and logged.*
 
-[![PyPI](https://img.shields.io/pypi/v/pybea-client.svg)](https://pypi.org/project/pybea-client/)
-[![Downloads](https://static.pepy.tech/badge/pybea-client/month)](https://pepy.tech/projects/pybea-client)
-[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pybea-client)](https://github.com/hmorao95/pybea-client/releases)
 [![CI](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml)
+[![PyPI](https://img.shields.io/pypi/v/pybea-client.svg)](https://pypi.org/project/pybea-client/)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pybea-client)](https://github.com/hmorao95/pybea-client/releases)
+[![Downloads](https://static.pepy.tech/badge/pybea-client/month)](https://pepy.tech/projects/pybea-client)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -47,14 +47,29 @@ and `repr`.
 
 ## Install
 
+Requires Python 3.12 or later.
+
 ```bash
-uv add pybea-client        # or: pip install pybea-client
-# with polars output:
-uv add "pybea-client[polars]"        # or: pip install "pybea-client[polars]"
+pip install pybea-client      # or: uv add pybea-client
 ```
 
-The import name is `pybea`. Requires Python 3.12 or newer. After `uv add`,
-`uv run bea --help` runs the command line.
+With polars output:
+
+```bash
+pip install "pybea-client[polars]"      # or: uv add "pybea-client[polars]"
+```
+
+The import name is `pybea` and the console script `bea` (after `uv add`,
+`uv run bea --help`).
+
+To work on the code instead, you need [git](https://git-scm.com/downloads) and
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+git clone https://github.com/hmorao95/pybea-client.git
+cd pybea-client
+uv sync
+```
 
 ## Usage from Python
 
@@ -271,6 +286,20 @@ docs/                 Sphinx site.
 
 <!-- docs-layout-end -->
 
+## Documentation
+
+A Sphinx documentation site lives under `docs/`: installation, a usage guide,
+the layout, the API reference generated from the docstrings and the
+changelog. CI builds it on every push and pull request
+([Docs workflow](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml),
+warnings are errors) and publishes it to
+<https://hmorao95.github.io/pybea-client/> from `main`. To build it locally:
+
+```bash
+uv sync --group docs
+uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
+```
+
 ## Development
 
 ```bash
@@ -323,7 +352,8 @@ From Preceding Period in Real Gross Domestic Product", November 26, 2026
 are in `frame.attrs["notes"]`.
 
 API use is subject to the
-[BEA API Terms of Service](https://apps.bea.gov/API/_pdf/bea_api_tos.pdf):
+[BEA API Terms of Service](https://apps.bea.gov/API/_pdf/bea_api_tos.pdf)
+(an undated PDF; read 5 December 2026):
 applications using the API should display the notice above prominently (this
 package shows it in this README, the documentation and `bea version`); the BEA
 name may be used to identify the source of the data, not to imply endorsement;

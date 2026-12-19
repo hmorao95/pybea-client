@@ -84,6 +84,10 @@ uv run pytest                                           # coverage >= 95%; versi
 uv run --group docs sphinx-build -W --keep-going -b html docs docs/_build/html
 ```
 
+The docs build (warnings are errors) runs in `.github/workflows/docs.yml`; the
+site deploys to GitHub Pages (https://hmorao95.github.io/pybea-client/) from
+`main`. CI runs the tests on Python 3.12 and 3.13.
+
 `uv run pytest -m live` runs one smoke test against the real API; it needs
 `BEA_API_KEY` and skips without it. CI does not run it (no key is stored in
 the repository).
@@ -230,7 +234,8 @@ package.
   version; bump the version in `pyproject.toml`, `src/pybea/__init__.py`,
   `CITATION.cff`, the README citation and `uv.lock` (`uv lock`); commit,
   push, wait for CI; then `git tag -a vX.Y.Z` and `gh release create vX.Y.Z`.
-- The package is on PyPI as `pybea-client`. Publishing a GitHub release runs
-  `.github/workflows/publish.yml` (Trusted Publishing), which checks that the
-  tag, `pyproject.toml`, `CITATION.cff` and `__version__` agree and uploads
-  the build.
+- A published GitHub release publishes to PyPI as `pybea-client`:
+  `.github/workflows/publish.yml` (uv build + `uv publish` via PyPI Trusted
+  Publishing, no token) runs on `release: published`, from the release tag, and
+  first checks that the tag, `pyproject`, `CITATION` and `__version__` versions
+  agree. It needs the `pypi` environment and the PyPI trusted publisher.
