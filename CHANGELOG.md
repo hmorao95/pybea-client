@@ -7,15 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-19
+
 ### Changed
 
+- The first release on PyPI: `pip install pybea-client` (or
+  `uv add pybea-client`). A published GitHub release now publishes to PyPI
+  (`publish.yml`, Trusted Publishing, after checking that the tag and the
+  versions agree); the docs deploy to GitHub Pages
+  (<https://hmorao95.github.io/pybea-client/>) from `main`; CI runs the tests
+  on Python 3.12 and 3.13 and spell-checks `docs/` too.
+- The README's "Data and terms" says the BEA API Terms of Service are an
+  undated PDF and when they were read.
+- Every import carries a comment on what the module uses it for, and every
+  docstring summary starts with "This module", "This class", "This method" or
+  "This function".
 - Require wrapkit 0.11 (`wrapkit>=0.11,<0.12`). Every answer the client
   receives is now recorded with its time and hashes, and the client can record
   and replay snapshots; files written through `wrapkit.io.write_frame` are now
   the same bytes on every run and OS (CSV with `\n` line endings).
-- Every import carries a comment on what the module uses it for, and every
-  docstring summary starts with "This module", "This class", "This method" or
-  "This function".
 - Require wrapkit 0.9 (`wrapkit>=0.9,<0.10`).
 - Require wrapkit 0.8 (`wrapkit>=0.8,<0.9`).
 - `BEA` is built on wrapkit's `BaseClient` (`wrapkit.client`), which now
@@ -41,10 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   workbook under it.
 - Code moved to the standard wrapper layout: `core.py` is split into `client.py` (`BEA`, the limits and the meter), `exceptions.py` (`BEAError`), `query.py` (`DATASETS`, dataset names and parameters), `parsing.py` (BEA's answers), `frames.py` (values, periods and the tidy shape) and `cli.py` (the Fire CLI). The console script now targets `pybea.cli:cli`, and `pybea.__version__` gives the version. Public imports from `pybea` and the `bea` command are unchanged.
 - Renamed to `pybea-client` (was `bea-api`): the PyPI distribution and the repository (and the console command, where it carried the old name). The import package is unchanged.
-- Published to PyPI as `pybea-client`; wrapkit now comes from PyPI.
+- wrapkit now comes from PyPI.
 - **Breaking:** Python 3.12 is now the minimum supported version (3.10 reached
   end of life in October 2026); 3.10 and 3.11 users keep the last release that
-  supports them (0.1.0). CI runs on 3.12.
+  supports them (0.1.0).
 - Lock refreshed; soupsieve 4.x (security fixes).
 - Maintenance: pre-commit hooks are pinned to commit SHAs and also check
   `pyproject.toml`, `uv.lock` and the GitHub workflows; `.editorconfig`, a
@@ -86,5 +96,6 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - `bea` command line (python-fire), including `bea version` with BEA's
   notice.
 
-[Unreleased]: https://github.com/hmorao95/pybea-client/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hmorao95/pybea-client/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hmorao95/pybea-client/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/hmorao95/pybea-client/releases/tag/v0.1.0
