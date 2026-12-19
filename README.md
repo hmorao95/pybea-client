@@ -1,6 +1,10 @@
 # pybea-client
+*This project is independent and not affiliated with or endorsed by the U.S. Bureau of Economic Analysis (BEA).*
+*It was built to make research data extraction from the U.S. Bureau of Economic Analysis (BEA) less burdensome and more reproducible: every request is rate-limited and logged.*
 
 [![PyPI](https://img.shields.io/pypi/v/pybea-client.svg)](https://pypi.org/project/pybea-client/)
+[![Downloads](https://static.pepy.tech/badge/pybea-client/month)](https://pepy.tech/projects/pybea-client)
+[![GitHub release](https://img.shields.io/github/v/release/hmorao95/pybea-client)](https://github.com/hmorao95/pybea-client/releases)
 [![CI](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/ci.yml)
 [![Docs](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml/badge.svg)](https://github.com/hmorao95/pybea-client/actions/workflows/docs.yml)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
