@@ -17,6 +17,7 @@ import pandas as pd  # For reading back DataFrames and NaN checks
 import pytest  # For fixtures, markers and raises
 import requests  # For transport and HTTP errors
 from wrapkit.http import RateLimitError  # For the error a too-fast rate raises
+from wrapkit.incremental import SchemaChangeError  # For the column-change error
 from wrapkit.testing import FakeResponse as WrapkitResponse  # For a caller's response
 from wrapkit.testing import FakeSession as WrapkitSession  # For a caller's session
 
@@ -498,12 +499,26 @@ def test_update_csv_tidy(bea: BEA, tmp_path: Path) -> None:
     assert stored.columns[-4:].tolist() == ["unit", "unit_mult", "flag", "note_ref"]
 
 
+def test_update_csv_refuses_other_shape(bea: BEA, tmp_path: Path) -> None:
+    """This function checks that a stored file of the other shape raises and is left as it is."""
+    path = tmp_path / "ita.csv"
+    bea.update_csv(path, "ITA", Indicator="BalGds", tidy=True)
+    written = path.read_bytes()
+    assert b"\r\n" not in written
+    with pytest.raises(SchemaChangeError):
+        bea.update_csv(path, "ITA", Indicator="BalGds")
+    assert path.read_bytes() == written
+
+
 def test_update_csv_empty_fetch(bea: BEA, session: FakeSession, tmp_path: Path) -> None:
     """This function checks that when nothing is fetched, no file is written."""
     session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {}}}
     path = tmp_path / "none.csv"
     assert bea.update_csv(path, "NIPA", TableName="T10101", Year=2024).empty
     assert not path.exists()
+    path.write_text("a,b\n1,2\n", encoding="utf-8")
+    assert bea.update_csv(path, "NIPA", TableName="T10101", Year=2024).empty
+    assert path.read_text(encoding="utf-8") == "a,b\n1,2\n"
 
 
 def test_new_observations(bea: BEA, session: FakeSession) -> None:

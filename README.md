@@ -225,8 +225,12 @@ extract on the first run. Later runs upsert on the row key: BEA's code and
 period columns in the default shape, or the dimensions, `variable` and `date`
 in the tidy shape. New rows are added, revised values (and flags) overwritten,
 and stored rows that the fetch no longer covers kept. Labels such as
-`LineDescription` are compared, not keyed, since BEA rewords them. Use the
-same `tidy` setting on every run. `new_observations(existing, dataset,
+`LineDescription` are compared, not keyed, since BEA rewords them. The update
+is wrapkit's `update_frame`: the file is sorted by the key (`date` last in the
+tidy shape) and has the same bytes on every run. Use the same `tidy` setting
+on every run: a stored file of the other shape raises
+`wrapkit.incremental.SchemaChangeError` instead of mixing rows.
+`new_observations(existing, dataset,
 **params)` returns the new and revised rows without writing a file.
 
 ## Logging

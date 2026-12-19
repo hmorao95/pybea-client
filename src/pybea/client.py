@@ -61,7 +61,11 @@ from wrapkit.http import (
     Throttle,  # For the throttle the byte and error budgets extend
     user_agent,  # For the package User-Agent
 )
-from wrapkit.incremental import read_existing, select_new, upsert  # For the CSV updates
+from wrapkit.incremental import (
+    read_existing,  # For reading an earlier extract
+    select_new,  # For picking new and revised rows
+    update_frame,  # For the shared CSV update
+)
 from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
 from wrapkit.log import package_logger  # For the package logger
 
@@ -1320,6 +1324,10 @@ class BEA(BaseClient):
         The first run writes the whole extract. Later runs upsert on the row
         key (see :meth:`new_observations`): new rows are added, revised
         values overwritten, and stored rows the fetch no longer covers kept.
+        The update is wrapkit's ``update_frame``: rows are sorted by the key
+        (``date`` last in the tidy shape), the file has the same bytes on
+        every run, and a stored file with other columns (the other shape)
+        raises ``wrapkit.incremental.SchemaChangeError``.
         BEA publishes on a schedule (https://www.bea.gov/news/schedule) and
         asks users not to automate pulls of data that have not changed: run
         this after a release, not on a timer.
@@ -1337,27 +1345,35 @@ class BEA(BaseClient):
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
-        if not path.exists() or path.stat().st_size == 0:
-            if fresh.empty:
+        if fresh.empty:
+            # Nothing to add; an empty answer may lack the columns, so it is
+            # not handed to the update's column check.
+            if not path.exists() or path.stat().st_size == 0:
                 _log.info("No data fetched; %s not written", path)
-                return fresh
-            fresh.to_csv(path, index=False)
-            _log.info("Created %s with %d rows", path, len(fresh))
+            else:
+                _log.info("%s is already up to date", path)
             return fresh
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
-        stored = read_existing(path, fresh, [number], text_cols=keys)
-        changed = select_new(fresh, stored, keys, compared)
-        if changed.empty:
-            _log.info("%s is already up to date", path)
-            return changed
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
-        combined = upsert(stored, fresh, keys, order)
-        combined.to_csv(path, index=False)
-        _log.info(
-            "Upserted %d new or revised rows into %s (%d rows)",
-            len(changed),
+        result = update_frame(
             path,
-            len(combined),
+            fresh,
+            keys,
+            order,
+            value_cols=compared,
+            number_cols=[number],
+            text_cols=keys,
         )
-        return changed
+        if result.created:
+            _log.info("Created %s with %d rows", path, result.rows)
+        elif not result.written:
+            _log.info("%s is already up to date", path)
+        else:
+            _log.info(
+                "Upserted %d new or revised rows into %s (%d rows)",
+                len(result.changes),
+                path,
+                result.rows,
+            )
+        return result.changes
