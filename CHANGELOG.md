@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- `update_csv` now runs on wrapkit's shared update,
+  `wrapkit.incremental.update_frame`, instead of chaining its steps here. What
+  it adds, keeps and returns is unchanged, and so are the empty-fetch handling
+  and the CLI's status line, but:
+  - the CSV is written through `wrapkit.io.write_frame` instead of
+    `DataFrame.to_csv`, so the same extract has the same bytes on every run
+    and operating system (`\n` line endings);
+  - the first run's file is now sorted by the row key (`date` last in the
+    tidy shape), as later runs already were (it used to keep the fetch
+    order);
+  - a stored file with other columns (the other shape) raises
+    `wrapkit.incremental.SchemaChangeError` instead of being merged into a
+    mixed file.
+
 ## [0.2.0] - 2026-12-19
 
 ### Changed
