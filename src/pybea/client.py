@@ -537,7 +537,7 @@ class BEA(BaseClient):
         Raises:
             BEAError: If BEA answers with an error, or with something that is
                 not JSON.
-        """  # ruff: ignore[docstring-extraneous-exception] - raised by _check
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _check
         resp = self._send(
             "GET",
             BASE_URL,
