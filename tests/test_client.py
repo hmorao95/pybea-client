@@ -533,6 +533,148 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
     assert bea.new_observations(have, "NIPA", include_revisions=False, **args).empty
 
 
+def _mne(value: str, **over: str | None) -> dict[str, str | None]:
+    """This function returns one made-up MNE row, with the columns BEA's beaapi pages show."""
+    row: dict[str, str | None] = {
+        "Year": "2012",
+        "SeriesID": "8",
+        "SeriesName": "Employment",
+        "Row": "Canada",
+        "ColumnGParent": None,
+        "ColumnParent": None,
+        "Column": "All Industries Total",
+        "RowCode": "100",
+        "ColumnCode": "0000",
+        "ColumnParentCode": "0",
+        "ColumnGParentCode": "0",
+        "TableScale": "Thousands of Employees",
+        "DataValueUnformatted": value.replace(",", ""),
+        "TableColumnDisplayOrder": "1.00",
+        "TableRowDisplayOrder": "15.50",
+        "DataValue": value,
+    }
+    return row | over
+
+
+def _answer(session: FakeSession, *rows: dict[str, str | None]) -> None:
+    """This function queues a GetData answer with the given rows."""
+    body = {"BEAAPI": {"Request": {}, "Results": {"Data": list(rows), "Notes": []}}}
+    session.queue.append(_response(json.dumps(body)))
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_overwrites_a_revised_mne_value(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a revised or moved MNE cell stays one row in both shapes."""
+    path = tmp_path / "mne.csv"
+    column = "value" if tidy else "DataValue"
+    _answer(session, _mne("5,560.8"), _mne("9", Year="2013"))
+    assert len(bea.update_csv(path, "MNE", tidy=tidy)) == 2
+    _answer(session, _mne("5,563.1"), _mne("9", Year="2013"))
+    assert bea.update_csv(path, "MNE", tidy=tidy)[column].tolist() == [5563.1]
+    assert pd.read_csv(path)[column].tolist() == [5563.1, 9.0]
+    moved = {"TableRowDisplayOrder": "16.00", "TableColumnDisplayOrder": "2.00"}
+    _answer(session, _mne("5,563.1", **moved), _mne("9", Year="2013", **moved))
+    assert bea.update_csv(path, "MNE", tidy=tidy).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_mne(bea: BEA, session: FakeSession, *, tidy: bool) -> None:
+    """This function checks that a revised MNE value is a revision, also against numbers read by pandas."""
+    _answer(session, _mne("560.8"), _mne("9", Year="2013"))
+    have = bea.get_data("MNE", tidy=tidy)
+    repeat = "data_value_unformatted" if tidy else "DataValueUnformatted"
+    as_numbers = have.assign(**{repeat: pd.to_numeric(have[repeat])})
+    for existing in (have, as_numbers):
+        _answer(session, _mne("560.8"), _mne("9", Year="2013"))
+        assert bea.new_observations(existing, "MNE", tidy=tidy).empty
+        _answer(session, _mne("563.1"), _mne("9", Year="2013"))
+        assert len(bea.new_observations(existing, "MNE", tidy=tidy)) == 1
+        _answer(session, _mne("563.1"), _mne("9", Year="2013"))
+        assert bea.new_observations(
+            existing, "MNE", tidy=tidy, include_revisions=False
+        ).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+@pytest.mark.parametrize("current", ["560.8", "563.1", "570"])
+def test_update_csv_cleans_repeated_mne_rows(
+    bea: BEA, session: FakeSession, tmp_path: Path, current: str, *, tidy: bool
+) -> None:
+    """This function checks that a file with old and revised rows keeps only the fetched value."""
+    path = tmp_path / "mne.csv"
+    column = "value" if tidy else "DataValue"
+    _answer(session, _mne("560.8"), _mne("563.1"), _mne("9", Year="2013"))
+    bea.get_data("MNE", tidy=tidy).to_csv(path, index=False)
+    assert len(pd.read_csv(path)) == 3
+    _answer(session, _mne(current))
+    bea.update_csv(path, "MNE", tidy=tidy)
+    assert pd.read_csv(path)[column].tolist() == [float(current), 9.0]
+    _answer(session, _mne(current))
+    assert bea.update_csv(path, "MNE", tidy=tidy).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_refuses_repeats_it_cannot_settle(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that repeated rows outside the request raise and leave the file alone."""
+    path = tmp_path / "mne.csv"
+    _answer(session, _mne("560.8"), _mne("563.1"))
+    bea.get_data("MNE", tidy=tidy).to_csv(path, index=False)
+    written = path.read_bytes()
+    _answer(session, _mne("9", Year="2013"))
+    with pytest.raises(ValueError, match="does not cover") as error:
+        bea.update_csv(path, "MNE", tidy=tidy)
+    assert "Canada" in str(error.value)
+    assert path.read_bytes() == written
+
+
+def test_update_csv_mne_file_with_the_old_column_order(
+    bea: BEA, session: FakeSession, tmp_path: Path
+) -> None:
+    """This function checks that a tidy file whose value sits among the dimensions still updates."""
+    path = tmp_path / "mne.csv"
+    _answer(session, _mne("560.8"), _mne("9", Year="2013"))
+    tidy = bea.get_data("MNE", tidy=True)
+    moved = ["data_value_unformatted", "date"]
+    old = tidy[[*moved, *(c for c in tidy.columns if c not in moved)]]
+    old.to_csv(path, index=False)
+    _answer(session, _mne("563.1"))
+    assert len(bea.update_csv(path, "MNE", tidy=True)) == 1
+    stored = pd.read_csv(path)
+    assert stored.columns.tolist() == old.columns.tolist()
+    assert stored["value"].tolist() == [563.1, 9.0]
+    assert stored["data_value_unformatted"].tolist() == [563.1, 9.0]
+
+
+def test_update_csv_mne_other_shape(
+    bea: BEA, session: FakeSession, tmp_path: Path
+) -> None:
+    """This function checks that a stored MNE file of the other shape still raises."""
+    path = tmp_path / "mne.csv"
+    _answer(session, _mne("560.8"))
+    bea.update_csv(path, "MNE", tidy=True)
+    _answer(session, _mne("560.8"))
+    with pytest.raises(SchemaChangeError):
+        bea.update_csv(path, "MNE")
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_keeps_rows_only_the_layout_tells_apart(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that no fetched row is lost when only the display order differs."""
+    path = tmp_path / "mne.csv"
+    rows = [_mne("1"), _mne("2", TableRowDisplayOrder="20.00")]
+    _answer(session, *rows)
+    bea.update_csv(path, "MNE", tidy=tidy)
+    assert len(pd.read_csv(path)) == 2
+    _answer(session, *rows)
+    assert bea.update_csv(path, "MNE", tidy=tidy).empty
+
+
 # --------------------------------------------------------------------------- #
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #

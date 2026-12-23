@@ -133,7 +133,7 @@ tables.
 ### Tidy output
 
 Pass `tidy=True` (or `--tidy` on the command line) for the long shape the
-sibling wrappers share, plus three BEA columns at the end:
+sibling wrappers share, plus BEA's own columns at the end:
 
 | Column | Type | Content |
 |---|---|---|
@@ -146,6 +146,7 @@ sibling wrappers share, plus three BEA columns at the end:
 | `unit_mult` | Int64 | `UNIT_MULT`, not applied |
 | `flag` | string | The marker (`(D)`, `(NA)`, ...) where `value` is NaN |
 | `note_ref` | string | `NoteRef` (see `frame.attrs["notes"]`) |
+| `data_value_unformatted`, `table_column_display_order`, `table_row_display_order` | string | MNE only: the value as text without thousands separators, and the cell's place in BEA's table |
 
 `TimePeriod`, `Year` and `Quarter` are dropped (the `date` and `frequency`
 carry them). Rows are sorted by the dimensions, then `date`.
@@ -225,13 +226,21 @@ extract on the first run. Later runs upsert on the row key: BEA's code and
 period columns in the default shape, or the dimensions, `variable` and `date`
 in the tidy shape. New rows are added, revised values (and flags) overwritten,
 and stored rows that the fetch no longer covers kept. Labels such as
-`LineDescription` are compared, not keyed, since BEA rewords them. The update
+`LineDescription` are compared, not keyed, since BEA rewords them; so is MNE's
+`DataValueUnformatted`, which repeats the value. MNE's two display orders are
+left out of the key too, unless rows cannot be told apart without them. The update
 is wrapkit's `update_frame`: the file is sorted by the key (`date` last in the
 tidy shape) and has the same bytes on every run. Use the same `tidy` setting
 on every run: a stored file of the other shape raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations(existing, dataset,
 **params)` returns the new and revised rows without writing a file.
+
+Up to version 0.2.0, `update_csv` stored a revised MNE value as a second row.
+The next update of such a file replaces both rows with the fetched one if the
+request covers them. If it does not, `update_csv` raises a `ValueError` and
+writes nothing, because the file does not say which value is current: request
+every year and series the file holds, or delete the file and start again.
 
 ## Logging
 
