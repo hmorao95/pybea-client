@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- `update_csv` on the MNE dataset (direct investment and multinationals)
+  stored a revised value as a second row next to the old one, and
+  `new_observations` reported it as a new row even with
+  `include_revisions=False`. MNE rows repeat the value in
+  `DataValueUnformatted`, which was part of the row key; it is now compared
+  as a value. `TableColumnDisplayOrder` and `TableRowDisplayOrder` left the
+  key too, so a change in BEA's table layout does not add rows; they stay in
+  it only when the fetched rows cannot be told apart without them.
+  **Files that already hold both rows:** the next `update_csv` whose request
+  covers them leaves one row with the current value. If the request does not
+  cover them, it raises a `ValueError` and writes nothing, because the file
+  does not say which value is current: request every year and series the file
+  holds, or delete the file and run `update_csv` again.
+- The tidy shape of MNE had the value among its dimensions, so the rows of a
+  series were sorted by value instead of by date. `data_value_unformatted`,
+  `table_column_display_order` and `table_row_display_order` now come last,
+  after `note_ref`. Stored tidy files keep their column order and update as
+  before.
+
 ### Changed
 
 - `update_csv` now runs on wrapkit's shared update,

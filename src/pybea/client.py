@@ -55,6 +55,7 @@ import requests  # For the session, its responses and HTTP errors
 # Shared plumbing of the wrappers (client base class, logging, throttle,
 # retries, CLI, frames).
 from wrapkit.client import BaseClient  # For the shared client base
+from wrapkit.frames import snake  # For the tidy names of BEA's columns
 from wrapkit.http import (
     QuotaExhausted,  # For the error raised when a budget is spent
     RateLimit,  # For the request limit
@@ -62,6 +63,7 @@ from wrapkit.http import (
     user_agent,  # For the package User-Agent
 )
 from wrapkit.incremental import (
+    key_strings,  # For comparing rows by their key
     read_existing,  # For reading an earlier extract
     select_new,  # For picking new and revised rows
     update_frame,  # For the shared CSV update
@@ -72,8 +74,10 @@ from wrapkit.log import package_logger  # For the package logger
 from pybea.exceptions import BEAError  # For the API error type
 from pybea.frames import (
     _LABEL,  # For the label column
+    _LAYOUT,  # For the display-order columns
     _NOTE,  # For the note column
     _TIDY_EXTRAS,  # For the extra tidy columns
+    _UNFORMATTED,  # For the repeated value column
     _UNIT,  # For the unit column
     _UNIT_MULT,  # For the unit multiplier column
     _VALUE,  # For the value column
@@ -1261,7 +1265,10 @@ class BEA(BaseClient):
         ``date`` is derived from the period columns, which are in the key).
         In the tidy shape it is the dimensions, ``variable`` and ``date``.
         Labels (columns ending in ``Description`` or ``Name``) are compared,
-        not keyed: BEA rewords them now and then.
+        not keyed: BEA rewords them now and then. So is MNE's
+        ``DataValueUnformatted``, which repeats the value. MNE's display
+        orders are neither, since they only place a cell in BEA's table; they
+        join the key when the fetched rows cannot be told apart without them.
 
         Args:
             frame (pd.DataFrame): A fetched frame.
@@ -1271,16 +1278,73 @@ class BEA(BaseClient):
             tuple[list[str], list[str]]: The key columns and the compared
             columns.
         """
+        columns = list(map(str, frame.columns))
+        unformatted, *layout = (
+            snake(c) if tidy else c for c in (_UNFORMATTED, *_LAYOUT)
+        )
         if tidy:
             values = ["value", "flag"]
             skip = {"value", "unit", *_TIDY_EXTRAS}
         else:
             values = [_VALUE, "flag"]
             skip = {"date", _VALUE, "flag", _UNIT, _UNIT_MULT, _NOTE}
-        candidates = [c for c in map(str, frame.columns) if c not in skip]
+        if unformatted in columns:
+            values.append(unformatted)
+        skip |= {unformatted, *layout}
+        candidates = [c for c in columns if c not in skip]
         labels = [c for c in candidates if _LABEL.search(c)]
         keys = [c for c in candidates if c not in labels]
+        layout = [c for c in layout if c in columns]
+        if layout and frame.duplicated(keys).any():
+            keys += layout
         return keys, [*values, *labels]
+
+    @staticmethod
+    def _drop_repeats(
+        path: Path, fresh: pd.DataFrame, keys: list[str], number: str
+    ) -> None:
+        """
+        This method leaves one stored row for each key an MNE file holds more than once.
+
+        pybea-client 0.2.0 and earlier stored a revised MNE value as a second
+        row. Nothing in the file says which row is the newer, so a repeated
+        key is only settled when the fetch covers it: one row stays, and the
+        update that follows gives it the fetched value.
+
+        Args:
+            path (Path): The stored CSV; it may not exist yet.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+            number (str): The value column, parsed as a number.
+
+        Raises:
+            ValueError: If the fetch does not cover a repeated key.
+        """
+        if not {_UNFORMATTED, snake(_UNFORMATTED)} & set(fresh.columns):
+            return  # not MNE
+        stored = read_existing(path, fresh, [number], text_cols=keys)
+        if set(stored.columns) != set(fresh.columns):
+            return  # another shape: the update raises SchemaChangeError
+        have = pd.MultiIndex.from_frame(key_strings(stored, keys))
+        repeated = have.duplicated(keep=False)
+        if not repeated.any():
+            return
+        fetched = pd.MultiIndex.from_frame(key_strings(fresh, keys))
+        left = have[repeated & ~have.isin(fetched)].unique()
+        if len(left):
+            msg = (
+                f"{path} holds several values for {len(left)} row key(s) that "
+                f"this request does not cover (first: "
+                f"{dict(zip(keys, left[0], strict=True))}). pybea-client 0.2.0 "
+                "and earlier stored a revised MNE value as a second row, and "
+                "the file does not say which is current. Nothing was written: "
+                "request every year and series the file holds, or delete it "
+                "and run update_csv again."
+            )
+            raise ValueError(msg)
+        extra = have.duplicated()
+        write_frame(stored[~extra].reset_index(drop=True), path, "csv")
+        _log.info("Removed %d repeated rows from %s", int(extra.sum()), path)
 
     def new_observations(
         self,
@@ -1311,6 +1375,10 @@ class BEA(BaseClient):
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         stored = read_existing(existing, fresh, [number], text_cols=keys)
+        repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
+        if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
+            # A caller's frame read with pandas holds numbers, not BEA's text.
+            fresh[repeat] = pd.to_numeric(fresh[repeat], errors="coerce")
         new = select_new(
             fresh, stored, keys, compared, include_revisions=include_revisions
         )
@@ -1327,7 +1395,9 @@ class BEA(BaseClient):
         The update is wrapkit's ``update_frame``: rows are sorted by the key
         (``date`` last in the tidy shape), the file has the same bytes on
         every run, and a stored file with other columns (the other shape)
-        raises ``wrapkit.incremental.SchemaChangeError``.
+        raises ``wrapkit.incremental.SchemaChangeError``. A file in which
+        pybea-client 0.2.0 or earlier stored revised MNE values as second rows
+        is cleaned up where the fetch covers those rows.
         BEA publishes on a schedule (https://www.bea.gov/news/schedule) and
         asks users not to automate pulls of data that have not changed: run
         this after a release, not on a timer.
@@ -1340,7 +1410,11 @@ class BEA(BaseClient):
 
         Returns:
             pd.DataFrame: The rows added or revised (empty when up to date).
-        """
+
+        Raises:
+            ValueError: If the file holds several values for a row that the
+                fetch does not cover.
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _drop_repeats
         path = Path(path)
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
@@ -1356,6 +1430,7 @@ class BEA(BaseClient):
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
+        self._drop_repeats(path, fresh, keys, number)
         result = update_frame(
             path,
             fresh,

@@ -33,3 +33,39 @@ def test_unreadable_label_gives_nat() -> None:
     dates = frames._dates(pd.Series(["2024M07", "later"]))
     assert dates.iloc[0] == pd.Timestamp("2024-07-01")
     assert pd.isna(dates.iloc[1])
+
+
+def test_tidy_mne_is_sorted_by_date() -> None:
+    """This function checks that MNE's repeated value and display orders come last and do not sort the rows."""
+    rows = [
+        {
+            "Year": year,
+            "SeriesID": "8",
+            "Row": "Canada",
+            "RowCode": "100",
+            "DataValueUnformatted": value,
+            "TableColumnDisplayOrder": "1.00",
+            "TableRowDisplayOrder": "15.50",
+            "DataValue": value,
+        }
+        for year, value in (("2012", "9"), ("2013", "1"), ("2011", "5"))
+    ]
+    tidy = frames._to_tidy(frames._data_frame([{"Data": rows}]), "MNE")
+    assert tidy["date"].dt.year.tolist() == [2011, 2012, 2013]
+    assert tidy["value"].tolist() == [5.0, 9.0, 1.0]
+    assert tidy["data_value_unformatted"].tolist() == ["5", "9", "1"]
+    assert tidy.columns.tolist() == [
+        "date",
+        "row",
+        "row_code",
+        "frequency",
+        "variable",
+        "value",
+        "unit",
+        "unit_mult",
+        "flag",
+        "note_ref",
+        "data_value_unformatted",
+        "table_column_display_order",
+        "table_row_display_order",
+    ]

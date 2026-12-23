@@ -37,12 +37,26 @@ if TYPE_CHECKING:
 
 # Columns of a GetData row that are not dimensions of the tidy shape.
 _VALUE = "DataValue"
+# MNE rows repeat the value without thousands separators and carry the cell's
+# place in BEA's table; none of the three identifies a row.
+_UNFORMATTED = "DataValueUnformatted"
+_LAYOUT = ("TableColumnDisplayOrder", "TableRowDisplayOrder")
 _UNIT = "CL_UNIT"
 _UNIT_MULT = "UNIT_MULT"
 _NOTE = "NoteRef"
 _PERIOD = "TimePeriod"
 _NOT_DIMENSIONS = frozenset(
-    {_VALUE, _UNIT, _UNIT_MULT, _NOTE, _PERIOD, "Year", "Quarter"}
+    {
+        _VALUE,
+        _UNFORMATTED,
+        *_LAYOUT,
+        _UNIT,
+        _UNIT_MULT,
+        _NOTE,
+        _PERIOD,
+        "Year",
+        "Quarter",
+    }
 )
 
 # The column that names the series in each dataset's rows, in order of
@@ -266,7 +280,8 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
     annual, quarterly and monthly rows of one series). The series code goes
     into ``variable``, the number into ``value``, ``CL_UNIT`` into ``unit``.
     After ``unit`` come ``unit_mult`` (BEA's ``UNIT_MULT``, not applied),
-    ``flag`` and ``note_ref``.
+    ``flag`` and ``note_ref``, then, for MNE, ``data_value_unformatted`` and
+    the two display orders.
 
     Args:
         frame (pd.DataFrame): The default-shape frame.
@@ -275,8 +290,8 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
 
     Returns:
         pd.DataFrame: Columns ``date``, the dimensions, ``variable``,
-        ``value``, ``unit``, ``unit_mult``, ``flag`` and ``note_ref``, sorted
-        by the dimensions, then ``date``.
+        ``value``, ``unit``, ``unit_mult``, ``flag``, ``note_ref`` and MNE's
+        extra columns, sorted by the dimensions, then ``date``.
     """
     variable = _variable_column(frame)
     dims = _dimension_map(frame, variable)
@@ -298,7 +313,8 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
         "flag": frame["flag"],
         "note_ref": frame[_NOTE] if _NOTE in frame.columns else None,
     }
-    for col, values in extras.items():
+    mne = {snake(c): frame[c] for c in (_UNFORMATTED, *_LAYOUT) if c in frame.columns}
+    for col, values in (extras | mne).items():
         part[col] = values
     for col in dim_cols:
         part[col] = part[col].astype("string")
@@ -310,7 +326,8 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
         "Int64"
     )
     tidy["flag"] = part["flag"].astype("string")
-    tidy["note_ref"] = part["note_ref"].astype("string")
+    for col in ("note_ref", *mne):
+        tidy[col] = part[col].astype("string")
     tidy.attrs["notes"] = frame.attrs.get("notes", {})
     return tidy
 
