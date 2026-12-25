@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Regional data (county, state and metropolitan areas): a cell that BEA
+  withholds was returned as the number 0.** BEA sends a suppressed cell (`(D)`)
+  or one that is not available (`(NA)`) as `DataValue` `0` with the marker in
+  `NoteRef`; the marker was only looked for in `DataValue`, so the value was 0
+  and `flag` empty, in every output and in every version up to 0.3.0. The value
+  is now missing and the marker is in `flag`, for every dataset that marks a
+  cell this way. A 0 without a marker stays 0, and so does a 0 marked `(L)`,
+  BEA's marker of a small amount.
+  **Files that already hold these zeros:** they are the rows whose value is 0
+  and whose `NoteRef` (`note_ref` in the tidy shape) holds a marker in brackets
+  other than `(L)`. The next `update_csv` that brings rows corrects all of
+  them: those its request covers are among the rows it returns, and a warning
+  counts the others. Any CSV can also be corrected without a new request, as
+  below. Sums and averages taken over such rows must be computed again.
+
+  ```python
+  import pandas as pd
+
+  value, note = "DataValue", "NoteRef"  # tidy: "value", "note_ref"
+  df = pd.read_csv("county.csv", dtype=str, keep_default_na=False)
+  marker = df[note].str.extract(r"(\([A-Z]+\))", expand=False)
+  hidden = pd.to_numeric(df[value]).eq(0) & marker.notna() & marker.ne("(L)")
+  df.loc[hidden, "flag"] = marker[hidden]
+  df.loc[hidden, value] = ""
+  df.to_csv("county.csv", index=False, lineterminator="\n")
+  ```
+
 ## [0.3.0] - 2026-12-24
 
 ### Fixed

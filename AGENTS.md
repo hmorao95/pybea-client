@@ -127,6 +127,9 @@ Everything else below is from the guide only.
 - Data: `Results.Data` (one object per cell) and `Results.Notes`
   (`NoteRef`, `NoteText`). `DataValue` is text "formatted with commas" and
   may be blank; the regional tables use markers such as `(D)` and `(NA)`.
+  They send such a cell as `DataValue` `0` with the marker in `NoteRef` (an
+  answer kept in the tests of BEA's own client, `us-bea/beaapi`), so
+  `_withheld` reads the marker there too. `(L)` is a small amount: its 0 stays.
   `TimePeriod` is `YYYY`, `YYYYQn` or `YYYYMx` (NIPA). GDPbyIndustry's rows
   carry `Year` and `Quarter` instead (from common knowledge of the API, not
   the guide); `_labels` builds `2024Q1` from `I`..`IV` or `1`..`4`. Its

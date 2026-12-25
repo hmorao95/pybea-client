@@ -116,8 +116,11 @@ their own), with three changes:
   rows carry `Year` and `Quarter` (`I` to `IV`) instead of `TimePeriod`;
 - `DataValue` as float64, with comma thousands parsed (`"24,563,101"`), and a
   `flag` column after it holding the marker where the value is not a number:
-  `(D)` (suppressed), `(NA)` (not available), `(NM)`, `...` and so on. A blank
-  value is NaN with no flag;
+  `(D)` (suppressed), `(NA)` (not available), `(NM)`, `...` and so on. The
+  regional tables send such a cell as `0` with the marker in `NoteRef`: it is
+  NaN with the marker in `flag` too. A `0` with `(L)`, BEA's marker of a small
+  amount, stays 0 (the marker is in `NoteRef`). A blank value without a marker
+  is NaN with no flag;
 - `UNIT_MULT` as an integer.
 
 The footnotes come in `frame.attrs["notes"]`, a dict of `NoteRef` to text
@@ -235,6 +238,12 @@ on every run: a stored file of the other shape raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations(existing, dataset,
 **params)` returns the new and revised rows without writing a file.
+
+Up to version 0.3.0, a regional cell that BEA withholds was stored as 0 with an
+empty flag. The next `update_csv` of such a CSV makes every one of them missing,
+with the marker in the flag column, also in the rows the request does not cover.
+The [changelog](https://github.com/hmorao95/pybea-client/blob/main/CHANGELOG.md)
+shows how to find and correct them in any file without a new request.
 
 Up to version 0.2.0, `update_csv` stored a revised MNE value as a second row.
 The next update of such a file replaces both rows with the fetched one if the

@@ -2,8 +2,9 @@
 This module turns BEA's data rows into DataFrames (no HTTP).
 
 Values arrive as text formatted with commas, and suppressed or missing cells
-carry markers such as ``(D)`` or ``(NA)``: they become NaN, with the marker
-kept in a ``flag`` column. Period labels (``2024``, ``2024Q3``, ``2024M07``)
+carry markers such as ``(D)`` or ``(NA)``, in the value or (then with the value
+``0``) in the note reference: they become NaN, with the marker kept in a
+``flag`` column. Period labels (``2024``, ``2024Q3``, ``2024M07``)
 become dates, and the opt-in tidy shape puts the series code into
 ``variable`` and the number into ``value``.
 """
@@ -73,6 +74,11 @@ _LABEL = re.compile(r"(description|name)$", re.IGNORECASE)
 # The extra columns of the tidy shape, after ``unit``.
 _TIDY_EXTRAS = ("unit_mult", "flag", "note_ref")
 
+# A marker among a row's note references: ``(D)``, or ``2 (NA)`` next to others.
+_MARKER = re.compile(r"(\([A-Z]+\))")
+# The marker of a small amount: the 0 BEA sends with it is rounded, not hidden.
+_SMALL = "(L)"
+
 # Quarter codes of GDPbyIndustry rows (``I`` to ``IV``, or ``1`` to ``4``).
 _QUARTERS = {"I": 1, "II": 2, "III": 3, "IV": 4, "1": 1, "2": 2, "3": 3, "4": 4}
 
@@ -106,6 +112,29 @@ def _numbers(values: pd.Series) -> tuple[pd.Series, pd.Series]:
     marker = numbers.isna() & text.notna() & text.ne("")
     flags = text.where(marker.fillna(value=False).astype(bool))
     return numbers, flags
+
+
+def _withheld(numbers: pd.Series, flags: pd.Series, notes: pd.Series) -> pd.Series:
+    """
+    This function finds the cells whose marker stands only in the note reference.
+
+    The regional tables send a cell that is suppressed or not available as
+    the value ``0`` with the marker in ``NoteRef``. Only a 0 or a blank value
+    counts as such a cell, and a 0 marked ``(L)`` (a small amount) is a
+    number.
+
+    Args:
+        numbers (pd.Series): The parsed values.
+        flags (pd.Series): Their flags; a flagged cell is left out.
+        notes (pd.Series): The ``NoteRef`` column.
+
+    Returns:
+        pd.Series: The marker of each such cell (string), ``<NA>`` elsewhere.
+    """
+    markers = notes.astype("string").str.extract(_MARKER, expand=False)
+    small = markers.eq(_SMALL).fillna(value=False).astype(bool)
+    shown = numbers.notna() & (numbers.ne(0) | small)
+    return markers.mask(shown | flags.notna())
 
 
 def _period_label(row_year: object, quarter: object) -> str:
@@ -227,6 +256,10 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
     frame.insert(0, "date", _dates(_labels(frame)))
     if _VALUE in frame.columns:
         numbers, flags = _numbers(frame[_VALUE])
+        if _NOTE in frame.columns:
+            markers = _withheld(numbers, flags, frame[_NOTE])
+            numbers = numbers.mask(markers.notna())
+            flags = flags.fillna(markers)
         frame[_VALUE] = numbers
         frame.insert(list(frame.columns).index(_VALUE) + 1, "flag", flags)
     if _UNIT_MULT in frame.columns:

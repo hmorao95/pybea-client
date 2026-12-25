@@ -177,6 +177,73 @@ def test_markers_become_nan_with_flag(bea: BEA) -> None:
     assert frame["GeoFips"].iloc[0] == "01001"
 
 
+def _county(
+    fips: str, value: str, note: str | None = None, year: str = "2023"
+) -> dict[str, str | None]:
+    """This function returns one made-up Regional row; ``NoteRef`` is left out without a note."""
+    row: dict[str, str | None] = {
+        "Code": "CAINC5N-500",
+        "GeoFips": fips,
+        "GeoName": f"County {fips}",
+        "TimePeriod": year,
+        "CL_UNIT": "Thousands of dollars",
+        "UNIT_MULT": "3",
+        "DataValue": value,
+    }
+    return row if note is None else row | {"NoteRef": note}
+
+
+def _nipa(
+    table: str, code: str, line: str, value: str, year: str = "2023"
+) -> dict[str, str | None]:
+    """This function returns one made-up NIPA row."""
+    return {
+        "TableName": table,
+        "SeriesCode": code,
+        "LineNumber": line,
+        "LineDescription": f"Series {code}",
+        "TimePeriod": year,
+        "METRIC_NAME": "Current Dollars",
+        "CL_UNIT": "Level",
+        "UNIT_MULT": "6",
+        "DataValue": value,
+        "NoteRef": table,
+    }
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_withheld_cells_sent_as_zero_are_missing(
+    bea: BEA, session: FakeSession, *, tidy: bool
+) -> None:
+    """This function checks that a 0 whose note is (D) or (NA) is missing; a true 0 and a small (L) stay 0."""
+    rows = [
+        _county("48301", "0", "(D)"),
+        _county("48303", "812,000", " "),
+        _county("48305", "0", "(NA)"),
+        _county("48307", "0", " "),
+        _county("48309", "0", "(L)"),
+        _county("48311", "(D)", "(D)"),
+        _county("48313", "0", "2 (D)"),
+        _county("48315", "", "(NA)"),
+        _county("48317", "7", "(D)"),
+    ]
+    value = "value" if tidy else "DataValue"
+    expected = [None, 812000.0, None, 0.0, 0.0, None, None, None, 7.0]
+    flags = ["(D)", None, "(NA)", None, None, "(D)", "(D)", "(NA)", None]
+    _answer(session, *rows)
+    frame = bea.regional("CAINC5N", 500, "TX", 2023, tidy=tidy)
+    assert frame[value].astype(object).where(frame[value].notna(), None).tolist() == (
+        expected
+    )
+    assert frame["flag"].astype(object).where(frame["flag"].notna(), None).tolist() == (
+        flags
+    )
+    _answer(session, *rows)
+    polars = bea.regional("CAINC5N", 500, "TX", 2023, tidy=tidy, as_polars=True)
+    assert polars["flag"].to_list() == flags
+    assert polars[value].fill_nan(None).to_list() == expected
+
+
 def test_nipa_tidy(bea: BEA, session: FakeSession) -> None:
     """This function checks NIPA in the tidy shape: SeriesCode is the variable, frequency is derived."""
     frame = bea.nipa("T10101", frequency=["A", "Q"], year=[2023, 2024], tidy=True)
@@ -673,6 +740,46 @@ def test_update_csv_keeps_rows_only_the_layout_tells_apart(
     assert len(pd.read_csv(path)) == 2
     _answer(session, *rows)
     assert bea.update_csv(path, "MNE", tidy=tidy).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_repairs_withheld_cells_stored_as_zero(
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that zeros 0.3.0 stored for withheld cells go, also outside the request."""
+    path = tmp_path / "county.csv"
+    value = "value" if tidy else "DataValue"
+    args: dict[str, Any] = {"TableName": "CAINC5N", "LineCode": 500, "tidy": tidy}
+    rows = [
+        _county("48301", "0", "(D)", "2019"),
+        _county("48301", "0", "(D)", "2023"),
+        _county("48307", "0", " ", "2019"),
+        _county("48309", "0", "(L)", "2019"),
+    ]
+    _answer(session, *rows)
+    old = bea.get_data("Regional", **args)
+    old[value] = 0.0
+    old["flag"] = pd.NA
+    old.to_csv(path, index=False)
+    _answer(session, rows[1])
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        changed = bea.update_csv(path, "Regional", Year=2023, **args)
+    assert changed["flag"].tolist() == ["(D)"]
+    assert "1 value(s) that BEA withholds" in caplog.text
+    stored = pd.read_csv(path)
+    hidden = stored["flag"].eq("(D)")
+    assert hidden.sum() == 2
+    assert stored.loc[hidden, value].isna().all()
+    assert stored.loc[~hidden, value].tolist() == [0.0, 0.0]
+    written = path.read_bytes()
+    _answer(session, rows[1])
+    assert bea.update_csv(path, "Regional", Year=2023, **args).empty
+    assert path.read_bytes() == written
 
 
 # --------------------------------------------------------------------------- #

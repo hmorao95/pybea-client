@@ -17,7 +17,9 @@ BEA reports errors in the JSON body (``Results.Error.APIErrorCode`` and
 ``APIErrorDescription``), sometimes with HTTP 200; :class:`BEA` turns them into
 :class:`~pybea.exceptions.BEAError`. Values arrive as text formatted with
 commas, and suppressed or missing cells carry markers such as ``(D)`` or
-``(NA)``: they become NaN, with the marker kept in a ``flag`` column.
+``(NA)``: they become NaN, with the marker kept in a ``flag`` column. The
+regional tables send such a cell as ``0`` with the marker in ``NoteRef``; it is
+read the same way.
 
 BEA limits each UserID to 100 requests, 100 MB of data and 30 errors a minute,
 and locks a user who exceeds any of them out for a minute. :class:`BEA` spaces
@@ -83,6 +85,7 @@ from pybea.frames import (
     _VALUE,  # For the value column
     _data_frame,  # For the default data frame
     _finish,  # For the opt-in output options
+    _withheld,  # For the withheld cells of a stored file
 )
 from pybea.parsing import _api_error, _records, _results  # For reading the API answers
 from pybea.query import _dataset, _query  # For dataset names and query parameters
@@ -1300,9 +1303,81 @@ class BEA(BaseClient):
         return keys, [*values, *labels]
 
     @staticmethod
-    def _drop_repeats(
-        path: Path, fresh: pd.DataFrame, keys: list[str], number: str
+    def _mark_withheld(
+        path: Path,
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        number: str,
+    ) -> pd.DataFrame:
+        """
+        This method blanks the stored zeros of cells that BEA withholds.
+
+        pybea-client 0.3.0 and earlier stored a cell whose marker stands in
+        the note reference as 0, with no flag. The rows the fetch covers are
+        left to the update, which reports them as revised.
+
+        Args:
+            path (Path): The stored CSV, for the log.
+            stored (pd.DataFrame): Its rows.
+            fresh (pd.DataFrame): The fetched rows, with the same columns.
+            keys (list[str]): The key columns.
+            number (str): The value column, parsed as a number.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when it holds no such cell, else
+            a corrected copy.
+        """
+        note = _NOTE if number == _VALUE else snake(_NOTE)
+        if not {number, note, "flag"} <= set(stored.columns):
+            return stored
+        have = pd.MultiIndex.from_frame(key_strings(stored, keys))
+        fetched = pd.MultiIndex.from_frame(key_strings(fresh, keys))
+        markers = _withheld(stored[number], stored["flag"], stored[note]).mask(
+            have.isin(fetched)
+        )
+        hidden = markers.notna()
+        if not hidden.any():
+            return stored
+        _log.warning(
+            "%s held %d value(s) that BEA withholds, outside this request, as 0 "
+            "or without a flag (pybea-client 0.3.0 and earlier): they are now "
+            "missing, with BEA's marker in the flag column",
+            path,
+            int(hidden.sum()),
+        )
+        return stored.assign(
+            **{
+                number: stored[number].mask(hidden),
+                "flag": stored["flag"].astype("string").fillna(markers),
+            }
+        )
+
+    @classmethod
+    def _repair(
+        cls, path: Path, fresh: pd.DataFrame, keys: list[str], number: str
     ) -> None:
+        """
+        This method corrects what an earlier version stored wrongly in a file.
+
+        Args:
+            path (Path): The stored CSV; it may not exist yet.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+            number (str): The value column, parsed as a number.
+        """
+        stored = read_existing(path, fresh, [number], text_cols=keys)
+        if set(stored.columns) != set(fresh.columns):
+            return  # another shape: the update raises SchemaChangeError
+        repaired = cls._drop_repeats(path, stored, fresh, keys)
+        repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
+        if repaired is not stored:
+            write_frame(repaired, path, "csv")
+
+    @staticmethod
+    def _drop_repeats(
+        path: Path, stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+    ) -> pd.DataFrame:
         """
         This method leaves one stored row for each key an MNE file holds more than once.
 
@@ -1312,23 +1387,24 @@ class BEA(BaseClient):
         update that follows gives it the fetched value.
 
         Args:
-            path (Path): The stored CSV; it may not exist yet.
-            fresh (pd.DataFrame): The fetched rows.
+            path (Path): The stored CSV, for the messages.
+            stored (pd.DataFrame): Its rows.
+            fresh (pd.DataFrame): The fetched rows, with the same columns.
             keys (list[str]): The key columns.
-            number (str): The value column, parsed as a number.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no key repeats, else the
+            rows without the repeats.
 
         Raises:
             ValueError: If the fetch does not cover a repeated key.
         """
         if not {_UNFORMATTED, snake(_UNFORMATTED)} & set(fresh.columns):
-            return  # not MNE
-        stored = read_existing(path, fresh, [number], text_cols=keys)
-        if set(stored.columns) != set(fresh.columns):
-            return  # another shape: the update raises SchemaChangeError
+            return stored  # not MNE
         have = pd.MultiIndex.from_frame(key_strings(stored, keys))
         repeated = have.duplicated(keep=False)
         if not repeated.any():
-            return
+            return stored
         fetched = pd.MultiIndex.from_frame(key_strings(fresh, keys))
         left = have[repeated & ~have.isin(fetched)].unique()
         if len(left):
@@ -1343,8 +1419,8 @@ class BEA(BaseClient):
             )
             raise ValueError(msg)
         extra = have.duplicated()
-        write_frame(stored[~extra].reset_index(drop=True), path, "csv")
-        _log.info("Removed %d repeated rows from %s", int(extra.sum()), path)
+        _log.info("Removing %d repeated rows from %s", int(extra.sum()), path)
+        return stored[~extra].reset_index(drop=True)
 
     def new_observations(
         self,
@@ -1430,7 +1506,7 @@ class BEA(BaseClient):
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
-        self._drop_repeats(path, fresh, keys, number)
+        self._repair(path, fresh, keys, number)
         result = update_frame(
             path,
             fresh,
