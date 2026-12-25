@@ -1434,10 +1434,13 @@ class BEA(BaseClient):
             order (list[str]): The sort columns.
             number (str): The value column, parsed as a number.
         """
-        stored = read_existing(path, fresh, [number], text_cols=keys)
-        if set(stored.columns) != set(fresh.columns):
+        stored = repaired = read_existing(path, fresh, [number], text_cols=keys)
+        if _NOTE in fresh.columns and _NOTE not in stored.columns:
+            # 0.3.0 and earlier left the column out when no row had a note.
+            repaired = stored.assign(**{_NOTE: None})
+        if set(repaired.columns) != set(fresh.columns):
             return  # another shape: the update raises SchemaChangeError
-        repaired = cls._follow_lines(stored, fresh, keys)
+        repaired = cls._follow_lines(repaired, fresh, keys)
         repaired = cls._drop_repeats(path, repaired, fresh, keys)
         repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
         if repaired is not stored:

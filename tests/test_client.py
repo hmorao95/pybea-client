@@ -882,6 +882,34 @@ def test_new_observations_of_a_moved_line(
     assert bea.new_observations(have, "NIPA", tidy=tidy, include_revisions=False).empty
 
 
+@pytest.mark.parametrize("notes", [(None, "*"), ("*", None), (None, None)])
+def test_update_csv_when_a_note_appears_or_disappears(
+    bea: BEA, session: FakeSession, tmp_path: Path, notes: tuple[str | None, str | None]
+) -> None:
+    """This function checks that rows with and without a note go into one file."""
+    path = tmp_path / "county.csv"
+    for year, note in zip(("2023", "2024"), notes, strict=True):
+        _answer(session, _county("48301", "5", note, year))
+        assert len(bea.update_csv(path, "Regional", Year=year)) == 1
+    stored = pd.read_csv(path)
+    assert stored["TimePeriod"].tolist() == [2023, 2024]
+    assert stored["NoteRef"].fillna("").tolist() == [note or "" for note in notes]
+
+
+def test_update_csv_file_without_a_note_column(
+    bea: BEA, session: FakeSession, tmp_path: Path
+) -> None:
+    """This function checks that a file 0.3.0 wrote without NoteRef gets an empty one."""
+    path = tmp_path / "county.csv"
+    _answer(session, _county("48301", "5"))
+    old = bea.regional("CAINC5N", 500, "48301", 2023)
+    old.drop(columns="NoteRef", errors="ignore").to_csv(path, index=False)
+    _answer(session, _county("48301", "0", "(D)", "2024"))
+    assert len(bea.update_csv(path, "Regional", Year=2024)) == 1
+    stored = pd.read_csv(path)
+    assert stored["NoteRef"].fillna("").tolist() == ["", "(D)"]
+
+
 # --------------------------------------------------------------------------- #
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #

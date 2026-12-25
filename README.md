@@ -109,7 +109,7 @@ A helper's `None` arguments are not sent, so BEA's defaults apply.
 `get_data` and the helpers keep BEA's columns as they come (`TableName`,
 `SeriesCode`, `LineNumber`, `LineDescription`, `TimePeriod`, `METRIC_NAME`,
 `CL_UNIT`, `UNIT_MULT`, `DataValue`, `NoteRef` for NIPA; other datasets have
-their own), with three changes:
+their own), with four changes:
 
 - a parsed `date` column first: the first day of the period (`2024Q3` gives
   1 July 2024, `2024M07` 1 July 2024, `2024` 1 January 2024). GDPbyIndustry
@@ -121,7 +121,9 @@ their own), with three changes:
   NaN with the marker in `flag` too. A `0` with `(L)`, BEA's marker of a small
   amount, stays 0 (the marker is in `NoteRef`). A blank value without a marker
   is NaN with no flag;
-- `UNIT_MULT` as an integer.
+- `UNIT_MULT` as an integer;
+- `NoteRef` always there: BEA leaves it out when no row of the answer has a
+  note, and it is then empty.
 
 The footnotes come in `frame.attrs["notes"]`, a dict of `NoteRef` to text
 (for NIPA, the table title and revision date).

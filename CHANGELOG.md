@@ -49,9 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   and `new_observations` called them new. The stored rows now take the fetched
   line numbers, also where a series stands on two lines, and a stored line that
   the table no longer has for that series and period is removed. Periods the
-  request does not cover keep the old line number. No file needs a new download
-  because of this: BEA's last known change of lines (September 2025) is older
-  than the first release.
+  request does not cover keep the old line number. No stored file is known to
+  be affected: the last such change known (September 2025) is older than the
+  first release.
+- `update_csv` in the default shape stopped with `SchemaChangeError` when the
+  stored rows had no `NoteRef` column and the fetched ones had, or the reverse.
+  BEA leaves the column out of an answer in which no row has a note, for
+  instance one year of one county. The default shape now always has `NoteRef`,
+  empty where BEA sends none; a stored file without the column gets an empty
+  one at its next update. Nothing needs to be fetched again.
 
 ## [0.3.0] - 2026-12-24
 

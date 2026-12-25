@@ -237,7 +237,8 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
     BEA's columns are kept as they come. A parsed ``date`` goes first,
     ``DataValue`` becomes float64 (markers in a ``flag`` column right after
-    it) and ``UNIT_MULT`` an integer. The footnotes go into
+    it) and ``UNIT_MULT`` an integer. ``NoteRef`` is always there, since BEA
+    leaves it out of an answer in which no row has a note. The footnotes go into
     ``frame.attrs["notes"]``, a mapping of ``NoteRef`` to text.
 
     Args:
@@ -258,13 +259,13 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
         frame.attrs["notes"] = notes
         return frame
     frame.insert(0, "date", _dates(_labels(frame)))
+    if _NOTE not in frame.columns:
+        frame[_NOTE] = pd.Series(pd.NA, index=frame.index, dtype="string")
     if _VALUE in frame.columns:
         numbers, flags = _numbers(frame[_VALUE])
-        if _NOTE in frame.columns:
-            markers = _withheld(numbers, flags, frame[_NOTE])
-            numbers = numbers.mask(markers.notna())
-            flags = flags.fillna(markers)
-        frame[_VALUE] = numbers
+        markers = _withheld(numbers, flags, frame[_NOTE])
+        frame[_VALUE] = numbers.mask(markers.notna())
+        flags = flags.fillna(markers)
         frame.insert(list(frame.columns).index(_VALUE) + 1, "flag", flags)
     if _UNIT_MULT in frame.columns:
         frame[_UNIT_MULT] = pd.to_numeric(frame[_UNIT_MULT], errors="coerce").astype(
@@ -348,7 +349,7 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
     extras = {
         "unit_mult": frame[_UNIT_MULT] if _UNIT_MULT in frame.columns else None,
         "flag": frame["flag"],
-        "note_ref": frame[_NOTE] if _NOTE in frame.columns else None,
+        "note_ref": frame[_NOTE],
     }
     mne = {snake(c): frame[c] for c in (_UNFORMATTED, *_LAYOUT) if c in frame.columns}
     for col, values in (extras | mne).items():
