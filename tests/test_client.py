@@ -910,6 +910,74 @@ def test_update_csv_file_without_a_note_column(
     assert stored["NoteRef"].fillna("").tolist() == ["", "(D)"]
 
 
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_keeps_mne_selections_apart(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that two directions, or two ownership levels, are different rows of one file."""
+    path = tmp_path / "mne.csv"
+    value = "value" if tidy else "DataValue"
+    selections: list[tuple[str, dict[str, Any]]] = [
+        ("5", {"DirectionOfInvestment": "Inward", "OwnershipLevel": 0}),
+        ("7", {"DirectionOfInvestment": "Outward", "OwnershipLevel": 0}),
+        ("9", {"DirectionOfInvestment": "Outward", "OwnershipLevel": 1}),
+        ("6", {"directionofinvestment": "inward", "ownershiplevel": "0"}),
+    ]
+    for number, selection in selections:
+        _answer(session, _mne(number))
+        bea.update_csv(path, "MNE", tidy=tidy, **selection)
+    stored = pd.read_csv(path)
+    direction, level = (
+        ("direction_of_investment", "ownership_level")
+        if tidy
+        else ("DirectionOfInvestment", "OwnershipLevel")
+    )
+    assert stored[[direction, level, value]].to_numpy().tolist() == [
+        ["inward", 0, 6.0],
+        ["outward", 0, 7.0],
+        ["outward", 1, 9.0],
+    ]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_mne_file_without_the_selection(
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that a file of 0.3.0, which names no selection, updates with a warning."""
+    path = tmp_path / "mne.csv"
+    _answer(session, _mne("5"))
+    frame = bea.get_data("MNE", tidy=tidy)
+    added = [
+        "DirectionOfInvestment",
+        "Classification",
+        "OwnershipLevel",
+        "NonbankAffiliatesOnly",
+        "direction_of_investment",
+        "classification",
+        "ownership_level",
+        "nonbank_affiliates_only",
+        "NoteRef",
+    ]
+    old = frame.drop(columns=[c for c in added if c in frame.columns])
+    old.to_csv(path, index=False)
+    _answer(session, _mne("6"), _mne("7", Year="2013"))
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        changed = bea.update_csv(path, "MNE", tidy=tidy, DirectionOfInvestment="Inward")
+    assert len(changed) == 2
+    assert "does not say which" in caplog.text
+    stored = pd.read_csv(path)
+    assert stored["value" if tidy else "DataValue"].tolist() == [6.0, 7.0]
+    assert not {"DirectionOfInvestment", "direction_of_investment"} & set(stored)
+    _answer(session, _mne("6"), _mne("8", Year="2013"))
+    new = bea.new_observations(path, "MNE", tidy=tidy, DirectionOfInvestment="Inward")
+    assert len(new) == 1
+
+
 # --------------------------------------------------------------------------- #
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #

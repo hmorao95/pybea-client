@@ -80,11 +80,13 @@ from pybea.frames import (
     _LAYOUT,  # For the display-order columns
     _LINE,  # For the line-number column
     _NOTE,  # For the note column
+    _SELECTION,  # For the selection columns of MNE rows
     _TIDY_EXTRAS,  # For the extra tidy columns
     _UNFORMATTED,  # For the repeated value column
     _UNIT,  # For the unit column
     _UNIT_MULT,  # For the unit multiplier column
     _VALUE,  # For the value column
+    _add_selection,  # For naming the selection in MNE rows
     _data_frame,  # For the default data frame
     _finish,  # For the opt-in output options
     _withheld,  # For the withheld cells of a stored file
@@ -736,8 +738,11 @@ class BEA(BaseClient):
             pd.DataFrame | pl.DataFrame: See :meth:`get_data`.
         """
         name = _dataset(dataset)
-        results = self._request("GetData", [("DatasetName", name), *_query(params)])
+        pairs = _query(params)
+        results = self._request("GetData", [("DatasetName", name), *pairs])
         frame = _data_frame(results)
+        if name == "MNE":
+            _add_selection(frame, pairs)
         _log.info("%s: %d rows", name, len(frame))
         return _finish(frame, name, tidy=tidy, as_polars=as_polars)
 
@@ -1305,6 +1310,44 @@ class BEA(BaseClient):
             keys += layout
         return keys, [*values, *labels]
 
+    def _read_stored(
+        self, existing: pd.DataFrame | str | Path, fresh: pd.DataFrame, *, tidy: bool
+    ) -> tuple[pd.DataFrame, pd.DataFrame, list[str], list[str]]:
+        """
+        This method reads an earlier extract and says how to compare it with the fetched rows.
+
+        An MNE extract of pybea-client 0.3.0 or earlier lacks the columns that
+        name its selection. The fetched rows then go without them, so the
+        extract keeps its columns, and a warning says so.
+
+        Args:
+            existing (pd.DataFrame | str | Path): The extract, or its CSV; a
+                missing file gives no rows.
+            fresh (pd.DataFrame): The fetched rows.
+            tidy (bool): Whether they are in the tidy shape.
+
+        Returns:
+            tuple[pd.DataFrame, pd.DataFrame, list[str], list[str]]: The
+            stored rows, the fetched rows, the key columns and the compared
+            columns.
+        """
+        number = "value" if tidy else _VALUE
+        keys, compared = self._row_key(fresh, tidy=tidy)
+        stored = read_existing(existing, fresh, [number], text_cols=keys)
+        selection = {*_SELECTION, *map(snake, _SELECTION)}
+        unnamed = [c for c in keys if c in selection and c not in stored.columns]
+        if unnamed and number in stored.columns:
+            _log.warning(
+                "The stored MNE extract does not say which direction, "
+                "classification, ownership level and affiliates it holds "
+                "(pybea-client 0.3.0 and earlier did not store them). The "
+                "fetched rows replace stored ones with the same codes: use the "
+                "extract for one selection only, or delete it and fetch it again."
+            )
+            fresh = fresh.drop(columns=unnamed)
+            keys, compared = self._row_key(fresh, tidy=tidy)
+        return stored, fresh, keys, compared
+
     @staticmethod
     def _follow_lines(
         stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
@@ -1415,6 +1458,7 @@ class BEA(BaseClient):
     def _repair(
         cls,
         path: Path,
+        stored: pd.DataFrame,
         fresh: pd.DataFrame,
         keys: list[str],
         order: list[str],
@@ -1429,12 +1473,13 @@ class BEA(BaseClient):
 
         Args:
             path (Path): The stored CSV; it may not exist yet.
+            stored (pd.DataFrame): Its rows.
             fresh (pd.DataFrame): The fetched rows.
             keys (list[str]): The key columns.
             order (list[str]): The sort columns.
             number (str): The value column, parsed as a number.
         """
-        stored = repaired = read_existing(path, fresh, [number], text_cols=keys)
+        repaired = stored
         if _NOTE in fresh.columns and _NOTE not in stored.columns:
             # 0.3.0 and earlier left the column out when no row had a note.
             repaired = stored.assign(**{_NOTE: None})
@@ -1521,9 +1566,7 @@ class BEA(BaseClient):
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
-        keys, compared = self._row_key(fresh, tidy=tidy)
-        number = "value" if tidy else _VALUE
-        stored = read_existing(existing, fresh, [number], text_cols=keys)
+        stored, fresh, keys, compared = self._read_stored(existing, fresh, tidy=tidy)
         stored = self._follow_lines(stored.reset_index(drop=True), fresh, keys)
         repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
         if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
@@ -1542,6 +1585,7 @@ class BEA(BaseClient):
         The first run writes the whole extract. Later runs upsert on the row
         key (see :meth:`new_observations`): new rows are added, revised
         values overwritten, and stored rows the fetch no longer covers kept.
+        One file can hold several tables, areas or MNE selections.
         A series that BEA moved to another line of its table keeps one row
         for each period and takes the new line number.
         The update is wrapkit's ``update_frame``: rows are sorted by the key
@@ -1579,10 +1623,10 @@ class BEA(BaseClient):
             else:
                 _log.info("%s is already up to date", path)
             return fresh
-        keys, compared = self._row_key(fresh, tidy=tidy)
+        stored, fresh, keys, compared = self._read_stored(path, fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
-        self._repair(path, fresh, keys, order, number)
+        self._repair(path, stored, fresh, keys, order, number)
         result = update_frame(
             path,
             fresh,

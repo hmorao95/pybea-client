@@ -134,6 +134,12 @@ Everything else below is from the guide only.
   carry `Year` and `Quarter` instead (from common knowledge of the API, not
   the guide); `_labels` builds `2024Q1` from `I`..`IV` or `1`..`4`. Its
   description column is spelled `IndustrYDescription`.
+- MNE rows do not repeat the request's `DirectionOfInvestment`,
+  `Classification`, `OwnershipLevel` and `NonbankAffiliatesOnly` (columns as
+  printed on BEA's page https://us-bea.github.io/beaapi/iTables_MNE.html), so
+  `_add_selection` adds them from the request.
+- A national accounts request always brings a whole table. `LineNumber` moves
+  when BEA adds a line; `_follow_lines` renumbers the stored rows first.
 - Errors: `Results.Error` with `APIErrorCode`, `APIErrorDescription` and
   sometimes `ErrorDetail.Description`, often with HTTP 200. `_api_error`
   also looks under `BEAAPI.Error`. Error 1 is an invalid UserID, 7 the

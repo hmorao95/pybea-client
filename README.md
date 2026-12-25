@@ -135,6 +135,13 @@ is **not applied**. A NIPA value of `24563101` with `UNIT_MULT` 6 is
 the published numbers avoids float noise and keeps them comparable with BEA's
 tables.
 
+**Multinationals and direct investment (`MNE`).** BEA's rows do not say whether
+they are inward or outward, for majority-owned or all affiliates, or by the
+country of the parent or of the ultimate owner. The frame therefore repeats what
+was asked for, in lower case, in four more columns:
+`DirectionOfInvestment`, `Classification`, `OwnershipLevel` and
+`NonbankAffiliatesOnly` (empty for a parameter that was not given).
+
 ### Tidy output
 
 Pass `tidy=True` (or `--tidy` on the command line) for the long shape the
@@ -243,6 +250,11 @@ on every run: a stored file of the other shape raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations(existing, dataset,
 **params)` returns the new and revised rows without writing a file.
+
+One MNE file can hold several selections (direction, classification, ownership
+level, affiliates), since its rows name them. A file from version 0.3.0 or
+earlier does not: `update_csv` still updates it, without those columns and with
+a warning, so use it for one selection only, or delete it and fetch it again.
 
 Up to version 0.3.0, a regional cell that BEA withholds was stored as 0 with an
 empty flag. The next `update_csv` of such a CSV makes every one of them missing,

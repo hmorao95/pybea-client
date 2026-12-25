@@ -58,6 +58,17 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   instance one year of one county. The default shape now always has `NoteRef`,
   empty where BEA sends none; a stored file without the column gets an empty
   one at its next update. Nothing needs to be fetched again.
+- `update_csv` on the MNE dataset with another direction of investment,
+  classification, ownership level or selection of affiliates in the same file
+  silently replaced the figures of the first one: BEA's rows carry the same
+  codes and do not repeat these parameters. MNE results now name them in four
+  more columns, `DirectionOfInvestment`, `Classification`, `OwnershipLevel` and
+  `NonbankAffiliatesOnly` (`direction_of_investment` and so on in the tidy
+  shape), which are part of the row key, so the selections stay apart.
+  **MNE files of version 0.3.0 or earlier** have no such columns. They still
+  update as before, with a warning, and must be used for one selection only.
+  A file that was updated with more than one selection holds figures of both
+  and does not say which: delete it and fetch each selection again.
 
 ## [0.3.0] - 2026-12-24
 

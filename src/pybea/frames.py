@@ -30,7 +30,7 @@ from pybea.parsing import _records  # For the data records of an answer
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping, Sequence  # For argument types
+    from collections.abc import Iterable, Mapping, Sequence  # For argument types
 
     # polars is an optional extra, imported lazily at runtime (as_polars).
     import polars as pl  # For the polars return type
@@ -45,6 +45,15 @@ _LAYOUT = ("TableColumnDisplayOrder", "TableRowDisplayOrder")
 # The place of a series in a national accounts or fixed assets table; it moves
 # when BEA adds a line.
 _LINE = "LineNumber"
+# Parameters of an MNE request that change what its rows mean and that the rows
+# do not repeat: the same series, row and column codes stand for inward and
+# outward investment, or for majority-owned and all affiliates.
+_SELECTION = (
+    "DirectionOfInvestment",
+    "Classification",
+    "OwnershipLevel",
+    "NonbankAffiliatesOnly",
+)
 _UNIT = "CL_UNIT"
 _UNIT_MULT = "UNIT_MULT"
 _NOTE = "NoteRef"
@@ -273,6 +282,29 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
         )
     frame.attrs["notes"] = notes
     return frame
+
+
+def _add_selection(frame: pd.DataFrame, pairs: Iterable[tuple[str, str]]) -> None:
+    """
+    This function adds to MNE rows the parameters that tell two selections apart.
+
+    The columns take the names BEA gives the parameters and hold the values
+    asked for, in lower case, as BEA reads them in any case; a parameter that
+    was not given is missing.
+
+    Args:
+        frame (pd.DataFrame): The default-shape frame, changed in place; an
+            empty one is left alone.
+        pairs (Iterable[tuple[str, str]]): The request's parameters.
+    """
+    if frame.empty:
+        return
+    asked = {name.lower(): value.lower() for name, value in pairs}
+    for col in _SELECTION:
+        if col not in frame.columns:
+            frame[col] = pd.Series(
+                asked.get(col.lower()), index=frame.index, dtype="string"
+            )
 
 
 def _variable_column(frame: pd.DataFrame) -> str | None:
