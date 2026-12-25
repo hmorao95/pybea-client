@@ -77,6 +77,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   way; without this, such an answer gave an empty table and `update_csv` did
   not write the file. Whether BEA still answers this way is not confirmed: if
   `iip` gave you an empty table, run the request again.
+- Accented letters in the names of an answer that is not UTF-8 came out as the
+  replacement character `\ufffd`. Such an answer is now read as Windows-1252.
+  BEA's own Python client reports answers of this kind; which datasets send
+  them is not known. Values and codes were not affected. A stored file with
+  such a character gets the right name at the next `update_csv` that covers the
+  row.
+- When BEA lists several errors, or gives the reason under another key than the
+  documented ones, `BEAError` said only "unknown error" or left the reason out.
+  The message now holds every reason BEA sends.
 
 ## [0.3.0] - 2026-12-24
 

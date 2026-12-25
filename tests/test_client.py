@@ -393,6 +393,20 @@ def test_answer_without_data_is_an_error(
         bea.update_csv(tmp_path / "x.csv", "APIDatasetMetaData")
 
 
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+def test_names_are_read_in_utf8_and_windows_1252(
+    bea: BEA, session: FakeSession, encoding: str
+) -> None:
+    """This function checks that accented letters survive in an answer that is not UTF-8."""
+    row = _county("48301", "5") | {"GeoName": "Peña\u2019s County"}
+    body = {"BEAAPI": {"Results": {"Data": [row]}}}
+    resp = _response(json.dumps(body, ensure_ascii=False).encode(encoding))
+    resp.encoding = "utf-8"  # what requests picks for application/json
+    session.queue = [resp]
+    frame = bea.regional("CAINC5N", 500, "48301", 2023)
+    assert frame["GeoName"].tolist() == ["Peña\u2019s County"]
+
+
 def test_as_polars(bea: BEA) -> None:
     """This function checks that as_polars returns a polars frame."""
     frame = bea.nipa("T10101", "A", 2024, tidy=True, as_polars=True)
@@ -1008,6 +1022,26 @@ def test_update_csv_mne_file_without_the_selection(
     _answer(session, _mne("6"), _mne("8", Year="2013"))
     new = bea.new_observations(path, "MNE", tidy=tidy, DirectionOfInvestment="Inward")
     assert len(new) == 1
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_restores_a_misread_name(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a name 0.3.0 misread, which is part of the key, does not add a row."""
+    path = tmp_path / "mne.csv"
+    column = "row" if tidy else "Row"
+    _answer(session, _mne("5", Row="Peña"), _mne("9", Row="Peru", RowCode="101"))
+    old = bea.get_data("MNE", tidy=tidy)
+    old[column] = old[column].str.replace("ñ", "\ufffd")
+    old.to_csv(path, index=False)
+    _answer(session, _mne("5", Row="Peña"))
+    assert bea.new_observations(path, "MNE", tidy=tidy).empty
+    _answer(session, _mne("6", Row="Peña"))
+    assert len(bea.update_csv(path, "MNE", tidy=tidy)) == 1
+    stored = pd.read_csv(path)
+    assert stored[column].tolist() == ["Peru", "Peña"]
+    assert stored["value" if tidy else "DataValue"].tolist() == [9.0, 6.0]
 
 
 # --------------------------------------------------------------------------- #

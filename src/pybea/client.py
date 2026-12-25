@@ -352,7 +352,8 @@ class BEA(BaseClient):
     # The key travels in the query string: masked there in log lines, in
     # error messages and in the URLs urllib3 logs.
     key_params = _KEY_PARAMS
-    # Answers are decoded with the encoding requests picks, not a forced one.
+    # Answers are decoded with the encoding requests picks, not a forced one;
+    # _check sets Windows-1252 on an answer that is not UTF-8.
     response_encoding = None
     # A caller's session keeps a User-Agent of its own (requests' default one
     # is replaced by the client's).
@@ -446,7 +447,9 @@ class BEA(BaseClient):
         This method turns BEA's error objects, HTTP errors and non-JSON answers into errors.
 
         An error object in an HTTP 200 answer is counted towards the error
-        limit here (:meth:`_on_answer` counts only HTTP errors).
+        limit here (:meth:`_on_answer` counts only HTTP errors). An answer
+        that is not valid UTF-8 is read as Windows-1252: BEA's own client
+        reports such answers, and accented letters would otherwise be lost.
 
         Args:
             resp (requests.Response): The final answer.
@@ -460,6 +463,10 @@ class BEA(BaseClient):
         """
         del label
         status = resp.status_code
+        try:
+            resp.content.decode("utf-8")
+        except UnicodeDecodeError:
+            resp.encoding = "cp1252"
         try:
             payload = resp.json()
         except ValueError:
@@ -1364,6 +1371,37 @@ class BEA(BaseClient):
         return stored, fresh, keys, compared
 
     @staticmethod
+    def _restore_names(
+        stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+    ) -> pd.DataFrame:
+        """
+        This method puts back the accented letters that an earlier version misread in key columns.
+
+        pybea-client 0.3.0 and earlier read a Windows-1252 answer as UTF-8.
+        Some keys hold names (MNE's ``Row`` and ``Column``), which would no
+        longer match the fetched ones.
+
+        Args:
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no such name is found, else
+            a corrected copy.
+        """
+        for col in set(keys) - {"date"}:
+            names = fresh[col].dropna().astype(str).unique()
+            misread = {
+                name.encode("cp1252", "replace").decode("utf-8", "replace"): name
+                for name in names
+                if not name.isascii()
+            }
+            if stored[col].isin(list(misread)).any():
+                stored = stored.assign(**{col: stored[col].replace(misread)})
+        return stored
+
+    @staticmethod
     def _follow_lines(
         stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
     ) -> pd.DataFrame:
@@ -1500,6 +1538,7 @@ class BEA(BaseClient):
             repaired = stored.assign(**{_NOTE: None})
         if set(repaired.columns) != set(fresh.columns):
             return  # another shape: the update raises SchemaChangeError
+        repaired = cls._restore_names(repaired, fresh, keys)
         repaired = cls._follow_lines(repaired, fresh, keys)
         repaired = cls._drop_repeats(path, repaired, fresh, keys)
         repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
@@ -1582,7 +1621,8 @@ class BEA(BaseClient):
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
         stored, fresh, keys, compared = self._read_stored(existing, fresh, tidy=tidy)
-        stored = self._follow_lines(stored.reset_index(drop=True), fresh, keys)
+        stored = self._restore_names(stored.reset_index(drop=True), fresh, keys)
+        stored = self._follow_lines(stored, fresh, keys)
         repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
         if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
             # A caller's frame read with pandas holds numbers, not BEA's text.
