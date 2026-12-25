@@ -19,7 +19,8 @@ A small, typed Python wrapper for the U.S. Bureau of Economic Analysis (BEA)
 [Data API](https://apps.bea.gov/api/): the National Income and Product
 Accounts (NIPA), GDP by industry, the regional accounts, international
 transactions (ITA), the international investment position (IIP), trade in
-services and every other BEA dataset, as pandas or polars DataFrames.
+services and every other BEA dataset with data rows, as pandas or polars
+DataFrames.
 
 This product uses the Bureau of Economic Analysis (BEA) Data API but is not
 endorsed or certified by BEA.
@@ -33,7 +34,9 @@ endorsed or certified by BEA.
   with comma thousands into floats, and markers such as `(D)` or `(NA)` into
   NaN with the marker kept in a `flag` column.
 - Turns BEA's error objects (sent in the JSON body, sometimes with HTTP 200)
-  into a clear `BEAError`.
+  into a clear `BEAError`, and raises one for an answer with neither data nor an
+  error message, such as that of `APIDatasetMetaData`, which this package does
+  not read.
 - Keeps within BEA's per-minute limits on requests, data and errors, so a
   script never trips BEA's lockout (see Request limits).
 - Exports to CSV, Excel, Parquet or JSON, and keeps a long CSV current with

@@ -719,7 +719,11 @@ class BEA(BaseClient):
             columns, with ``date`` first, ``DataValue`` as float64 and a
             ``flag`` column after it; ``frame.attrs["notes"]`` maps each
             ``NoteRef`` to its text (pandas only).
-        """
+
+        Raises:
+            BEAError: If BEA answers with an error, or without a ``Data``
+                list (as it does for ``APIDatasetMetaData``).
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _get
         return self._get(dataset, tidy=tidy, as_polars=as_polars, **params)
 
     def _get(
@@ -736,10 +740,21 @@ class BEA(BaseClient):
 
         Returns:
             pd.DataFrame | pl.DataFrame: See :meth:`get_data`.
+
+        Raises:
+            BEAError: If the answer has no ``Data`` list.
         """
         name = _dataset(dataset)
         pairs = _query(params)
         results = self._request("GetData", [("DatasetName", name), *pairs])
+        if not any("Data" in result for result in results):
+            msg = (
+                f"BEA answered the {name} request without a Data list and "
+                "without an error message, so there are no rows to return. "
+                "Check the parameters; the answer of APIDatasetMetaData always "
+                "has another form, which pybea does not read."
+            )
+            raise BEAError(msg)
         frame = _data_frame(results)
         if name == "MNE":
             _add_selection(frame, pairs)

@@ -351,7 +351,7 @@ def test_none_parameters_are_left_out(bea: BEA, session: FakeSession) -> None:
 
 
 def test_empty_data(bea: BEA, session: FakeSession) -> None:
-    """This function checks that an answer without Data gives empty frames in both shapes."""
+    """This function checks that an answer with an empty Data list gives empty frames in both shapes."""
     session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {"Data": []}}}
     frame = bea.nipa("T10101", "A", 2024)
     assert frame.empty
@@ -359,6 +359,38 @@ def test_empty_data(bea: BEA, session: FakeSession) -> None:
     tidy = bea.nipa("T10101", "A", 2024, tidy=True)
     assert tidy.empty
     assert list(tidy.columns)[-4:] == ["unit", "unit_mult", "flag", "note_ref"]
+
+
+def test_rows_beside_results_are_read(bea: BEA, session: FakeSession) -> None:
+    """This function checks that rows sent at BEAAPI.Data, next to Results, are read (once)."""
+    rows = [{"TimeSeriesId": "X", "TimePeriod": "2023", "DataValue": "-4,000"}]
+    notes = [{"NoteRef": "1", "NoteText": "A note."}]
+    for results in ({"Notes": notes}, {"Notes": notes, "Data": rows}):
+        body = {"BEAAPI": {"Request": {}, "Results": results, "Data": rows}}
+        session.queue.append(_response(json.dumps(body)))
+        frame = bea.iip("FinAssetsExclFinDeriv", "ChgPosPrice", "A")
+        assert frame["DataValue"].tolist() == [-4000.0]
+        assert frame.attrs["notes"] == {"1": "A note."}
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        {"Results": {}},
+        {"Results": {"Notes": []}},
+        {"Datasets": [{"Datasetname": "NIPA", "APITable": []}]},
+    ],
+)
+def test_answer_without_data_is_an_error(
+    bea: BEA, session: FakeSession, tmp_path: Path, root: dict[str, Any]
+) -> None:
+    """This function checks that an answer without a Data list raises instead of passing for no data."""
+    body = json.dumps({"BEAAPI": {"Request": {}, **root}})
+    session.queue = [_response(body), _response(body)]
+    with pytest.raises(BEAError, match="without a Data list"):
+        bea.get_data("APIDatasetMetaData")
+    with pytest.raises(BEAError, match="without a Data list"):
+        bea.update_csv(tmp_path / "x.csv", "APIDatasetMetaData")
 
 
 def test_as_polars(bea: BEA) -> None:
@@ -579,7 +611,7 @@ def test_update_csv_refuses_other_shape(bea: BEA, tmp_path: Path) -> None:
 
 def test_update_csv_empty_fetch(bea: BEA, session: FakeSession, tmp_path: Path) -> None:
     """This function checks that when nothing is fetched, no file is written."""
-    session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {}}}
+    session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {"Data": []}}}
     path = tmp_path / "none.csv"
     assert bea.update_csv(path, "NIPA", TableName="T10101", Year=2024).empty
     assert not path.exists()

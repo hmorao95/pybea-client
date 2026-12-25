@@ -35,6 +35,9 @@ def _results(payload: object) -> list[dict[str, Any]]:
     This function returns the ``Results`` objects of an answer.
 
     ``Results`` is usually one object; GDPbyIndustry sends a list of them.
+    BEA's own client also reads rows at ``BEAAPI.Data``, beside ``Results``
+    (it names the IIP dataset); without rows in ``Results``, ``BEAAPI`` then
+    counts as one more result object.
 
     Args:
         payload (object): The decoded JSON answer.
@@ -43,7 +46,12 @@ def _results(payload: object) -> list[dict[str, Any]]:
         list[dict[str, Any]]: The result objects (empty if there are none).
     """
     root = payload.get("BEAAPI", {}) if isinstance(payload, dict) else {}
-    return _records(root.get("Results")) if isinstance(root, dict) else []
+    if not isinstance(root, dict):
+        return []
+    results = _records(root.get("Results"))
+    if "Data" in root and not any("Data" in result for result in results):
+        results.append(root)
+    return results
 
 
 def _api_error(payload: object) -> tuple[str | None, str] | None:

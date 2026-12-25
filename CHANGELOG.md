@@ -69,6 +69,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   update as before, with a warning, and must be used for one selection only.
   A file that was updated with more than one selection holds figures of both
   and does not say which: delete it and fetch each selection again.
+- An answer with neither data nor an error message, such as that of the
+  `APIDatasetMetaData` dataset, gave an empty table. It now raises `BEAError`.
+  An answer with an empty `Data` list is still an empty table.
+- Rows that BEA sends beside `Results` instead of inside it are now read. BEA's
+  own Python client handles the international investment position (`iip`) this
+  way; without this, such an answer gave an empty table and `update_csv` did
+  not write the file. Whether BEA still answers this way is not confirmed: if
+  `iip` gave you an empty table, run the request again.
 
 ## [0.3.0] - 2026-12-24
 
