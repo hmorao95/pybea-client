@@ -43,6 +43,15 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   (the series is the same in both tables), only the other table's row.
   **Files that hold several tables:** run `update_csv` once more for each table
   and period, and the missing rows come back.
+- When BEA adds a line to a table of the national accounts or of fixed assets,
+  the series below it get other line numbers. `update_csv` then stored each of
+  them a second time, next to the rows with the old number and the old value,
+  and `new_observations` called them new. The stored rows now take the fetched
+  line numbers, also where a series stands on two lines, and a stored line that
+  the table no longer has for that series and period is removed. Periods the
+  request does not cover keep the old line number. No file needs a new download
+  because of this: BEA's last known change of lines (September 2025) is older
+  than the first release.
 
 ## [0.3.0] - 2026-12-24
 

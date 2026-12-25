@@ -69,6 +69,7 @@ from wrapkit.incremental import (
     read_existing,  # For reading an earlier extract
     select_new,  # For picking new and revised rows
     update_frame,  # For the shared CSV update
+    upsert,  # For sorting a repaired file as the update does
 )
 from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
 from wrapkit.log import package_logger  # For the package logger
@@ -77,6 +78,7 @@ from pybea.exceptions import BEAError  # For the API error type
 from pybea.frames import (
     _LABEL,  # For the label column
     _LAYOUT,  # For the display-order columns
+    _LINE,  # For the line-number column
     _NOTE,  # For the note column
     _TIDY_EXTRAS,  # For the extra tidy columns
     _UNFORMATTED,  # For the repeated value column
@@ -1304,6 +1306,61 @@ class BEA(BaseClient):
         return keys, [*values, *labels]
 
     @staticmethod
+    def _follow_lines(
+        stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+    ) -> pd.DataFrame:
+        """
+        This method gives stored rows the line their series has in the fetched table.
+
+        BEA renumbers the lines of a table when it adds one, and the line is
+        part of the row key, since a series can stand on two lines. A request
+        always brings a whole table, so where it holds a stored series and
+        period on other lines only, the series has moved: its stored lines
+        that are gone take the fetched ones that are new, in order, and a
+        stored line left over is dropped. Rows of periods or series the fetch
+        does not hold are kept as they are.
+
+        Args:
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no line moved, else a
+            renumbered copy.
+        """
+        line = next((c for c in keys if c in {_LINE, snake(_LINE)}), None)
+        if line is None:
+            return stored
+        others = [c for c in keys if c != line]
+
+        def in_order(rows: pd.DataFrame) -> pd.DataFrame:
+            numbers = pd.to_numeric(rows[line], errors="coerce")
+            rows = rows.loc[numbers.sort_values(kind="stable").index]
+            return rows.assign(place=rows.groupby(others).cumcount())
+
+        have, got = key_strings(stored, keys), key_strings(fresh, keys)
+        rows, fetched = map(pd.MultiIndex.from_frame, (have, got))
+        moved = ~rows.isin(fetched) & pd.MultiIndex.from_frame(have[others]).isin(
+            pd.MultiIndex.from_frame(got[others])
+        )
+        if not moved.any():
+            return stored
+        places = in_order(got[~fetched.isin(rows)]).rename(columns={line: "to"})
+        left = in_order(have[moved]).reset_index(names="row")
+        lines = left.merge(places, on=[*others, "place"], how="left").set_index("row")
+        gone = lines.index[lines["to"].isna()]
+        lines = lines.drop(index=gone)
+        _log.info(
+            "%d stored rows moved to another line of their table; %d dropped",
+            len(lines),
+            len(gone),
+        )
+        stored = stored.drop(index=gone)
+        stored.loc[lines.index, line] = lines["to"]
+        return stored
+
+    @staticmethod
     def _mark_withheld(
         path: Path,
         stored: pd.DataFrame,
@@ -1356,23 +1413,35 @@ class BEA(BaseClient):
 
     @classmethod
     def _repair(
-        cls, path: Path, fresh: pd.DataFrame, keys: list[str], number: str
+        cls,
+        path: Path,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        order: list[str],
+        number: str,
     ) -> None:
         """
-        This method corrects what an earlier version stored wrongly in a file.
+        This method prepares a stored file for its update.
+
+        It follows the series BEA moved to another line and corrects what an
+        earlier version stored wrongly. The file is written once, and only if
+        something changed.
 
         Args:
             path (Path): The stored CSV; it may not exist yet.
             fresh (pd.DataFrame): The fetched rows.
             keys (list[str]): The key columns.
+            order (list[str]): The sort columns.
             number (str): The value column, parsed as a number.
         """
         stored = read_existing(path, fresh, [number], text_cols=keys)
         if set(stored.columns) != set(fresh.columns):
             return  # another shape: the update raises SchemaChangeError
-        repaired = cls._drop_repeats(path, stored, fresh, keys)
+        repaired = cls._follow_lines(stored, fresh, keys)
+        repaired = cls._drop_repeats(path, repaired, fresh, keys)
         repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
         if repaired is not stored:
+            repaired = upsert(repaired, repaired.iloc[:0], keys, order)  # sorted
             write_frame(repaired, path, "csv")
 
     @staticmethod
@@ -1452,6 +1521,7 @@ class BEA(BaseClient):
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         stored = read_existing(existing, fresh, [number], text_cols=keys)
+        stored = self._follow_lines(stored.reset_index(drop=True), fresh, keys)
         repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
         if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
             # A caller's frame read with pandas holds numbers, not BEA's text.
@@ -1469,6 +1539,8 @@ class BEA(BaseClient):
         The first run writes the whole extract. Later runs upsert on the row
         key (see :meth:`new_observations`): new rows are added, revised
         values overwritten, and stored rows the fetch no longer covers kept.
+        A series that BEA moved to another line of its table keeps one row
+        for each period and takes the new line number.
         The update is wrapkit's ``update_frame``: rows are sorted by the key
         (``date`` last in the tidy shape), the file has the same bytes on
         every run, and a stored file with other columns (the other shape)
@@ -1507,7 +1579,7 @@ class BEA(BaseClient):
         keys, compared = self._row_key(fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
-        self._repair(path, fresh, keys, number)
+        self._repair(path, fresh, keys, order, number)
         result = update_frame(
             path,
             fresh,

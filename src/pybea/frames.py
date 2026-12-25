@@ -42,6 +42,9 @@ _VALUE = "DataValue"
 # place in BEA's table; none of the three identifies a row.
 _UNFORMATTED = "DataValueUnformatted"
 _LAYOUT = ("TableColumnDisplayOrder", "TableRowDisplayOrder")
+# The place of a series in a national accounts or fixed assets table; it moves
+# when BEA adds a line.
+_LINE = "LineNumber"
 _UNIT = "CL_UNIT"
 _UNIT_MULT = "UNIT_MULT"
 _NOTE = "NoteRef"

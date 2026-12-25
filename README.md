@@ -232,7 +232,9 @@ New rows are added, revised values (and flags) overwritten,
 and stored rows that the fetch no longer covers kept. Labels such as
 `LineDescription` are compared, not keyed, since BEA rewords them; so is MNE's
 `DataValueUnformatted`, which repeats the value. MNE's two display orders are
-left out of the key too, unless rows cannot be told apart without them. The update
+left out of the key too, unless rows cannot be told apart without them. When BEA
+adds a line to a national accounts or fixed assets table, the stored series below
+it take their new `LineNumber` in the periods the request covers. The update
 is wrapkit's `update_frame`: the file is sorted by the key (`date` last in the
 tidy shape) and has the same bytes on every run. Use the same `tidy` setting
 on every run: a stored file of the other shape raises

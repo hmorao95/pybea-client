@@ -804,6 +804,84 @@ def test_update_csv_keeps_a_line_that_two_tables_share(
     assert len(pd.read_csv(path)) == 4
 
 
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_follows_a_series_to_its_new_line(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that series whose line moved, one of them on two lines, are not stored twice."""
+    path = tmp_path / "nipa.csv"
+    line, series, value = (
+        ("line_number", "variable", "value")
+        if tidy
+        else ("LineNumber", "SeriesCode", "DataValue")
+    )
+    _answer(
+        session,
+        _nipa("T50405", "HEALTH", "5", "49", "2022"),
+        _nipa("T50405", "HEALTH", "5", "50"),
+        _nipa("T50405", "SHOPS", "9", "20"),
+        _nipa("T50405", "SHOPS", "14", "20"),
+        _nipa("T50405", "GONE", "15", "3"),
+    )
+    bea.update_csv(path, "NIPA", tidy=tidy)
+    after = [
+        _nipa("T50405", "CENTERS", "5", "30"),
+        _nipa("T50405", "HEALTH", "7", "50"),
+        _nipa("T50405", "SHOPS", "9", "21"),
+        _nipa("T50405", "SHOPS", "16", "21"),
+    ]
+    _answer(session, *after)
+    changed = bea.update_csv(path, "NIPA", tidy=tidy)
+    assert sorted(changed[series]) == ["CENTERS", "SHOPS", "SHOPS"]
+    stored = pd.read_csv(path)[[series, line, value]]
+    assert sorted(map(tuple, stored.to_numpy().tolist())) == [
+        ("CENTERS", 5, 30.0),
+        ("GONE", 15, 3.0),  # no longer in the table: kept
+        ("HEALTH", 5, 49.0),  # 2022, not fetched
+        ("HEALTH", 7, 50.0),
+        ("SHOPS", 9, 21.0),
+        ("SHOPS", 16, 21.0),
+    ]
+    written = path.read_bytes()
+    _answer(session, *after)
+    assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    assert path.read_bytes() == written
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_moved_line_stored_twice_is_cleaned(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that of an old and a new line of one series only the fetched line stays."""
+    path = tmp_path / "nipa.csv"
+    _answer(
+        session,
+        _nipa("T50405", "HEALTH", "5", "50"),
+        _nipa("T50405", "HEALTH", "7", "52"),
+    )
+    bea.get_data("NIPA", tidy=tidy).to_csv(path, index=False)
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    stored = pd.read_csv(path)
+    assert stored["line_number" if tidy else "LineNumber"].tolist() == [7]
+    assert stored["value" if tidy else "DataValue"].tolist() == [52.0]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_of_a_moved_line(
+    bea: BEA, session: FakeSession, *, tidy: bool
+) -> None:
+    """This function checks that a moved line is not a new row, and is a revision only with a new value."""
+    _answer(session, _nipa("T50405", "HEALTH", "5", "50"))
+    have = bea.get_data("NIPA", tidy=tidy)
+    _answer(session, _nipa("T50405", "HEALTH", "7", "50"))
+    assert bea.new_observations(have, "NIPA", tidy=tidy).empty
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    assert len(bea.new_observations(have, "NIPA", tidy=tidy)) == 1
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    assert bea.new_observations(have, "NIPA", tidy=tidy, include_revisions=False).empty
+
+
 # --------------------------------------------------------------------------- #
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #
