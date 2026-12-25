@@ -782,6 +782,28 @@ def test_update_csv_repairs_withheld_cells_stored_as_zero(
     assert path.read_bytes() == written
 
 
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_keeps_a_line_that_two_tables_share(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a series on the same line of two tables stays in both."""
+    path = tmp_path / "nipa.csv"
+    table = "table_name" if tidy else "TableName"
+    first = [_nipa("T10105", "GDP", "1", "100"), _nipa("T10105", "PCE", "2", "60")]
+    second = [_nipa("T10705", "GDP", "1", "100"), _nipa("T10705", "GNP", "4", "101")]
+    for rows in (first, second, first):
+        _answer(session, *rows)
+        bea.update_csv(path, "NIPA", tidy=tidy)
+    assert pd.read_csv(path)[table].tolist() == ["T10105"] * 2 + ["T10705"] * 2
+    # 0.3.0 left the shared line under the table updated last: the next update
+    # of the other table brings it back.
+    damaged = pd.read_csv(path, dtype=str).iloc[1:]
+    damaged.to_csv(path, index=False)
+    _answer(session, *first)
+    assert len(bea.update_csv(path, "NIPA", tidy=tidy)) == 1
+    assert len(pd.read_csv(path)) == 4
+
+
 # --------------------------------------------------------------------------- #
 # Session, User-Agent and the wrapkit hooks
 # --------------------------------------------------------------------------- #

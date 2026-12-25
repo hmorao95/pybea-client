@@ -1267,8 +1267,9 @@ class BEA(BaseClient):
         unit, the multiplier, the note references and the labels (the
         ``date`` is derived from the period columns, which are in the key).
         In the tidy shape it is the dimensions, ``variable`` and ``date``.
-        Labels (columns ending in ``Description`` or ``Name``) are compared,
-        not keyed: BEA rewords them now and then. So is MNE's
+        Labels (columns ending in ``Description`` or ``Name``, but not the
+        table code in ``TableName``) are compared, not keyed: BEA rewords
+        them now and then. So is MNE's
         ``DataValueUnformatted``, which repeats the value. MNE's display
         orders are neither, since they only place a cell in BEA's table; they
         join the key when the fetched rows cannot be told apart without them.

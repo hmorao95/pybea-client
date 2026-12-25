@@ -227,7 +227,8 @@ BEA also asks users to:
 `update_csv(path, dataset, **params)` (CLI `update-csv`) writes the whole
 extract on the first run. Later runs upsert on the row key: BEA's code and
 period columns in the default shape, or the dimensions, `variable` and `date`
-in the tidy shape. New rows are added, revised values (and flags) overwritten,
+in the tidy shape, the table code included, so one file can hold several tables.
+New rows are added, revised values (and flags) overwritten,
 and stored rows that the fetch no longer covers kept. Labels such as
 `LineDescription` are compared, not keyed, since BEA rewords them; so is MNE's
 `DataValueUnformatted`, which repeats the value. MNE's two display orders are

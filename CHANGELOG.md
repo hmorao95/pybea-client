@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   df.loc[hidden, value] = ""
   df.to_csv("county.csv", index=False, lineterminator="\n")
   ```
+- `update_csv` with several tables of the national accounts or of fixed assets
+  in one file: a series that stands on the same line of two tables, such as
+  gross domestic product on line 1 of tables 1.1.1 and 1.1.2, was stored only
+  under the table updated last, and `new_observations` did not report it as new
+  for the other. `TableName` is now part of the row key. No figure was lost
+  (the series is the same in both tables), only the other table's row.
+  **Files that hold several tables:** run `update_csv` once more for each table
+  and period, and the missing rows come back.
 
 ## [0.3.0] - 2026-12-24
 

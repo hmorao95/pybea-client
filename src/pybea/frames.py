@@ -68,8 +68,9 @@ _VARIABLE_COLUMNS = ("SeriesCode", "TimeSeriesId", "Code", "SeriesID", "TableID"
 _RENAMES = {"IndustrYDescription": "industry_description"}
 
 # Label columns: compared as values, not used as keys, by the incremental
-# helpers (BEA rewords them now and then).
-_LABEL = re.compile(r"(description|name)$", re.IGNORECASE)
+# helpers (BEA rewords them now and then). TableName holds a code: a series can
+# stand on the same line of two tables.
+_LABEL = re.compile(r"(description|(?<!table)(?<!table_)name)$", re.IGNORECASE)
 
 # The extra columns of the tidy shape, after ``unit``.
 _TIDY_EXTRAS = ("unit_mult", "flag", "note_ref")
