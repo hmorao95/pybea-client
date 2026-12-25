@@ -54,13 +54,36 @@ def _results(payload: object) -> list[dict[str, Any]]:
     return results
 
 
+def _error_text(error: dict[str, Any]) -> str:
+    """
+    This function returns everything an error object says.
+
+    Args:
+        error (dict[str, Any]): BEA's error object.
+
+    Returns:
+        str: The description, the details, then any other field with its
+        name; empty when the object says nothing.
+    """
+    known = {"APIErrorCode", "APIErrorDescription", "ErrorDetail", "error", "number"}
+    parts = [
+        error.get("APIErrorDescription"),
+        error.get("error"),
+        *(detail.get("Description") for detail in _records(error.get("ErrorDetail"))),
+        *(f"{key}: {value}" for key, value in error.items() if key not in known),
+    ]
+    return " ".join(str(part).strip() for part in parts if part)
+
+
 def _api_error(payload: object) -> tuple[str | None, str] | None:
     """
     This function finds a BEA error in an answer.
 
     BEA puts it under ``BEAAPI.Results.Error`` (sometimes under
     ``BEAAPI.Error``), with ``APIErrorCode``, ``APIErrorDescription`` and at
-    times an ``ErrorDetail`` that says more.
+    times an ``ErrorDetail`` that says more. BEA's own client also reads a
+    list of errors, the key ``error`` and further keys; all of them reach the
+    message.
 
     Args:
         payload (object): The decoded JSON answer.
@@ -77,14 +100,7 @@ def _api_error(payload: object) -> tuple[str | None, str] | None:
         errors.extend(_records(result.get("Error")))
     if not errors:
         return None
-    error = errors[0]
-    code = error.get("APIErrorCode")
-    text = str(error.get("APIErrorDescription") or "unknown error").strip()
-    details = [
-        str(d.get("Description")).strip()
-        for d in _records(error.get("ErrorDetail"))
-        if d.get("Description")
-    ]
-    if details:
-        text = f"{text} {' '.join(details)}"
-    return (None if code is None else str(code)), text
+    codes = (error.get("APIErrorCode") for error in errors)
+    code = next((str(code) for code in codes if code is not None), None)
+    text = "; ".join(filter(None, map(_error_text, errors)))
+    return code, text or "unknown error"
