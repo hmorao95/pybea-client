@@ -71,7 +71,10 @@ from wrapkit.incremental import (
     update_frame,  # For the shared CSV update
     upsert,  # For sorting a repaired file as the update does
 )
-from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
+from wrapkit.io import (
+    frame_format,  # For refusing a file that is not a CSV
+    write_frame,  # For the CSV/Excel/Parquet/JSON writers
+)
 from wrapkit.log import package_logger  # For the package logger
 
 from pybea.exceptions import BEAError  # For the API error type
@@ -1403,7 +1406,10 @@ class BEA(BaseClient):
 
     @staticmethod
     def _follow_lines(
-        stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        path: Path | None = None,
     ) -> pd.DataFrame:
         """
         This method gives stored rows the line their series has in the fetched table.
@@ -1413,13 +1419,16 @@ class BEA(BaseClient):
         always brings a whole table, so where it holds a stored series and
         period on other lines only, the series has moved: its stored lines
         that are gone take the fetched ones that are new, in order, and a
-        stored line left over is dropped. Rows of periods or series the fetch
-        does not hold are kept as they are.
+        stored line left over is dropped: the fetch gives that series and
+        period on the lines the table has now. Rows of periods or series the
+        fetch does not hold are kept as they are.
 
         Args:
             stored (pd.DataFrame): The stored rows.
             fresh (pd.DataFrame): The fetched rows.
             keys (list[str]): The key columns.
+            path (Path | None): The stored CSV, for the warning about dropped
+                rows; ``None`` when no file is changed.
 
         Returns:
             pd.DataFrame: ``stored`` itself when no line moved, else a
@@ -1447,11 +1456,17 @@ class BEA(BaseClient):
         lines = left.merge(places, on=[*others, "place"], how="left").set_index("row")
         gone = lines.index[lines["to"].isna()]
         lines = lines.drop(index=gone)
-        _log.info(
-            "%d stored rows moved to another line of their table; %d dropped",
-            len(lines),
-            len(gone),
-        )
+        _log.info("%d stored rows moved to another line of their table", len(lines))
+        if path is not None and len(gone):
+            _log.warning(
+                "%s: removing %d stored row(s) on a line that their table no "
+                "longer has; the fetched rows give the same series and periods "
+                "on its present lines. First ones (%s): %s",
+                path,
+                len(gone),
+                ", ".join(keys),
+                "; ".join(have.loc[gone[:5]].agg(", ".join, axis=1)),
+            )
         stored = stored.drop(index=gone)
         stored.loc[lines.index, line] = lines["to"]
         return stored
@@ -1539,7 +1554,7 @@ class BEA(BaseClient):
         if set(repaired.columns) != set(fresh.columns):
             return  # another shape: the update raises SchemaChangeError
         repaired = cls._restore_names(repaired, fresh, keys)
-        repaired = cls._follow_lines(repaired, fresh, keys)
+        repaired = cls._follow_lines(repaired, fresh, keys, path)
         repaired = cls._drop_repeats(path, repaired, fresh, keys)
         repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
         if repaired is not stored:
@@ -1605,6 +1620,9 @@ class BEA(BaseClient):
         """
         This method fetches only the rows missing from an earlier extract.
 
+        Nothing is written. :meth:`update_csv` returns the same rows; what it
+        corrects or removes among the stored rows is in its log only.
+
         Args:
             existing (pd.DataFrame | str | Path): The earlier extract, as a
                 DataFrame or a CSV path, in the same shape.
@@ -1621,8 +1639,9 @@ class BEA(BaseClient):
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
         stored, fresh, keys, compared = self._read_stored(existing, fresh, tidy=tidy)
-        stored = self._restore_names(stored.reset_index(drop=True), fresh, keys)
-        stored = self._follow_lines(stored, fresh, keys)
+        if not stored.empty:
+            stored = self._restore_names(stored.reset_index(drop=True), fresh, keys)
+            stored = self._follow_lines(stored, fresh, keys)
         repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
         if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
             # A caller's frame read with pandas holds numbers, not BEA's text.
@@ -1642,7 +1661,10 @@ class BEA(BaseClient):
         values overwritten, and stored rows the fetch no longer covers kept.
         One file can hold several tables, areas or MNE selections.
         A series that BEA moved to another line of its table keeps one row
-        for each period and takes the new line number.
+        for each period and takes the new line number; a stored line that the
+        table no longer has is removed there, with a warning in the log. Zeros
+        that pybea-client 0.3.0 and earlier stored for cells BEA withholds
+        become missing in the whole file, also with a warning.
         The update is wrapkit's ``update_frame``: rows are sorted by the key
         (``date`` last in the tidy shape), the file has the same bytes on
         every run, and a stored file with other columns (the other shape)
@@ -1663,10 +1685,13 @@ class BEA(BaseClient):
             pd.DataFrame: The rows added or revised (empty when up to date).
 
         Raises:
-            ValueError: If the file holds several values for a row that the
-                fetch does not cover.
-        """  # ruff: ignore[extraneous-docstring-exception] - raised by _drop_repeats
+            ValueError: If ``path`` is not a CSV, or if the file holds several
+                values for a row that the fetch does not cover.
+        """
         path = Path(path)
+        if frame_format(path) != "csv":
+            msg = f"update_csv updates CSV files, got {path}."
+            raise ValueError(msg)
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)

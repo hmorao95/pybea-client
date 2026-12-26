@@ -136,8 +136,9 @@ Everything else below is from the guide only.
   description column is spelled `IndustrYDescription`.
 - BEA's own client also reads rows at `BEAAPI.Data`, beside `Results`, with the
   comment that IIP does this; not seen in an answer here. `_results` reads
-  both. `APIDatasetMetaData` answers with `BEAAPI.Datasets` and no `Results`:
-  `get_data` raises `BEAError` for an answer without a `Data` list.
+  both. `APIDatasetMetaData` answers with `BEAAPI.Datasets` and no `Results`
+  (from the code of BEA's client): `get_data` raises `BEAError` for an answer
+  without a `Data` list.
 - MNE rows do not repeat the request's `DirectionOfInvestment`,
   `Classification`, `OwnershipLevel` and `NonbankAffiliatesOnly` (columns as
   printed on BEA's page https://us-bea.github.io/beaapi/iTables_MNE.html), so

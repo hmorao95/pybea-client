@@ -15,22 +15,26 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `NoteRef`; the marker was only looked for in `DataValue`, so the value was 0
   and `flag` empty, in every output and in every version up to 0.3.0. The value
   is now missing and the marker is in `flag`, for every dataset that marks a
-  cell this way. A 0 without a marker stays 0, and so does a 0 marked `(L)`,
-  BEA's marker of a small amount.
+  cell this way. Other capital letters in brackets, such as `(NM)`, are read
+  the same way, though only `(D)` and `(NA)` have been seen in an answer. A 0
+  without a marker stays 0, and so does a 0 marked `(L)` alone, BEA's marker of
+  a small amount. A value other than 0 is kept, whatever its note.
   **Files that already hold these zeros:** they are the rows whose value is 0
   and whose `NoteRef` (`note_ref` in the tidy shape) holds a marker in brackets
   other than `(L)`. The next `update_csv` that brings rows corrects all of
   them: those its request covers are among the rows it returns, and a warning
-  counts the others. Any CSV can also be corrected without a new request, as
-  below. Sums and averages taken over such rows must be computed again.
+  in the log counts the others. Outside the request nothing else about a value
+  changes, except that a missing value with such a marker gets it in `flag`. Any
+  CSV can also be corrected without a new request, as below. Sums and averages
+  taken over such rows must be computed again.
 
   ```python
   import pandas as pd
 
   value, note = "DataValue", "NoteRef"  # tidy: "value", "note_ref"
   df = pd.read_csv("county.csv", dtype=str, keep_default_na=False)
-  marker = df[note].str.extract(r"(\([A-Z]+\))", expand=False)
-  hidden = pd.to_numeric(df[value]).eq(0) & marker.notna() & marker.ne("(L)")
+  marker = df[note].str.extract(r"(\((?!L\))[A-Z]+\))", expand=False)  # not (L)
+  hidden = pd.to_numeric(df[value]).eq(0) & marker.notna()
   df.loc[hidden, "flag"] = marker[hidden]
   df.loc[hidden, value] = ""
   df.to_csv("county.csv", index=False, lineterminator="\n")
@@ -47,11 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   the series below it get other line numbers. `update_csv` then stored each of
   them a second time, next to the rows with the old number and the old value,
   and `new_observations` called them new. The stored rows now take the fetched
-  line numbers, also where a series stands on two lines, and a stored line that
-  the table no longer has for that series and period is removed. Periods the
-  request does not cover keep the old line number. No stored file is known to
-  be affected: the last such change known (September 2025) is older than the
-  first release.
+  line numbers, also where a series stands on two lines. A stored line that the
+  table no longer has for that series and period is removed, with a warning in
+  the log that counts such rows and names the first ones; the series keeps its
+  value for that period on the line the table has now. Periods the request does
+  not cover keep the old line number. No stored file is known to be affected:
+  the last such change known (September 2025) is older than the first release.
 - `update_csv` in the default shape stopped with `SchemaChangeError` when the
   stored rows had no `NoteRef` column and the fetched ones had, or the reverse.
   BEA leaves the column out of an answer in which no row has a note, for
@@ -79,10 +84,9 @@ and this project adheres to [Semantic Versioning](https://semver.org).
   `iip` gave you an empty table, run the request again.
 - Accented letters in the names of an answer that is not UTF-8 came out as the
   replacement character `\ufffd`. Such an answer is now read as Windows-1252.
-  BEA's own Python client reports answers of this kind; which datasets send
-  them is not known. Values and codes were not affected. A stored file with
-  such a character gets the right name at the next `update_csv` that covers the
-  row.
+  BEA's own Python client reports answers of this kind; whether BEA still sends
+  them, and for which datasets, is not known. A stored file with such a character
+  gets the right name at the next `update_csv` that covers the row.
 - When BEA lists several errors, or gives the reason under another key than the
   documented ones, `BEAError` said only "unknown error" or left the reason out.
   The message now holds every reason BEA sends.

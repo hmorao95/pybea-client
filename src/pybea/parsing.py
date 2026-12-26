@@ -49,7 +49,7 @@ def _results(payload: object) -> list[dict[str, Any]]:
     if not isinstance(root, dict):
         return []
     results = _records(root.get("Results"))
-    if "Data" in root and not any("Data" in result for result in results):
+    if "Data" in root and not any(result.get("Data") for result in results):
         results.append(root)
     return results
 
@@ -66,10 +66,12 @@ def _error_text(error: dict[str, Any]) -> str:
         name; empty when the object says nothing.
     """
     known = {"APIErrorCode", "APIErrorDescription", "ErrorDetail", "error", "number"}
+    detail = error.get("ErrorDetail")
+    details = [record.get("Description") for record in _records(detail)]
     parts = [
         error.get("APIErrorDescription"),
         error.get("error"),
-        *(detail.get("Description") for detail in _records(error.get("ErrorDetail"))),
+        *(details if any(details) else [detail]),
         *(f"{key}: {value}" for key, value in error.items() if key not in known),
     ]
     return " ".join(str(part).strip() for part in parts if part)

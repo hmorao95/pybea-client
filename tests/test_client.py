@@ -215,7 +215,7 @@ def _nipa(
 def test_withheld_cells_sent_as_zero_are_missing(
     bea: BEA, session: FakeSession, *, tidy: bool
 ) -> None:
-    """This function checks that a 0 whose note is (D) or (NA) is missing; a true 0 and a small (L) stay 0."""
+    """This function checks that a 0 noted (D) or (NA) is missing; a true, small (L) or footnoted 0 stays."""
     rows = [
         _county("48301", "0", "(D)"),
         _county("48303", "812,000", " "),
@@ -226,10 +226,14 @@ def test_withheld_cells_sent_as_zero_are_missing(
         _county("48313", "0", "2 (D)"),
         _county("48315", "", "(NA)"),
         _county("48317", "7", "(D)"),
+        _county("48319", "0", "(L), (D)"),
+        _county("48321", "0", "(2)"),
+        _county("48323", "", "(L)"),
     ]
     value = "value" if tidy else "DataValue"
-    expected = [None, 812000.0, None, 0.0, 0.0, None, None, None, 7.0]
+    expected = [None, 812000.0, None, 0.0, 0.0, None, None, None, 7.0, None, 0.0, None]
     flags = ["(D)", None, "(NA)", None, None, "(D)", "(D)", "(NA)", None]
+    flags += ["(D)", None, "(L)"]
     _answer(session, *rows)
     frame = bea.regional("CAINC5N", 500, "TX", 2023, tidy=tidy)
     assert frame[value].astype(object).where(frame[value].notna(), None).tolist() == (
@@ -365,7 +369,9 @@ def test_rows_beside_results_are_read(bea: BEA, session: FakeSession) -> None:
     """This function checks that rows sent at BEAAPI.Data, next to Results, are read (once)."""
     rows = [{"TimeSeriesId": "X", "TimePeriod": "2023", "DataValue": "-4,000"}]
     notes = [{"NoteRef": "1", "NoteText": "A note."}]
-    for results in ({"Notes": notes}, {"Notes": notes, "Data": rows}):
+    owns: list[dict[str, Any]] = [{}, {"Data": []}, {"Data": rows}]
+    for own in owns:
+        results = {"Notes": notes, **own}
         body = {"BEAAPI": {"Request": {}, "Results": results, "Data": rows}}
         session.queue.append(_response(json.dumps(body)))
         frame = bea.iip("FinAssetsExclFinDeriv", "ChgPosPrice", "A")
@@ -646,6 +652,27 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
     assert bea.new_observations(have, "NIPA", include_revisions=False, **args).empty
 
 
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_from_an_empty_frame(bea: BEA, *, tidy: bool) -> None:
+    """This function checks that against a frame without rows or columns everything is new."""
+    args: dict[str, Any] = {"TableName": "T10101", "Year": 2024, "tidy": tidy}
+    fetched = bea.get_data("NIPA", **args)
+    assert len(bea.new_observations(pd.DataFrame(), "NIPA", **args)) == len(fetched)
+
+
+@pytest.mark.parametrize("name", ["x.xlsx", "x.parquet", "x.json"])
+def test_update_csv_refuses_other_formats(
+    bea: BEA, session: FakeSession, tmp_path: Path, name: str
+) -> None:
+    """This function checks that a stored file that is not a CSV raises before the request."""
+    path = tmp_path / name
+    path.write_bytes(b"\x9b not a CSV")
+    with pytest.raises(ValueError, match="updates CSV files"):
+        bea.update_csv(path, "NIPA", TableName="T10101", Year=2024)
+    assert not session.calls
+    assert path.read_bytes() == b"\x9b not a CSV"
+
+
 def _mne(value: str, **over: str | None) -> dict[str, str | None]:
     """This function returns one made-up MNE row, with the columns BEA's beaapi pages show."""
     row: dict[str, str | None] = {
@@ -896,9 +923,14 @@ def test_update_csv_follows_a_series_to_its_new_line(
 
 @pytest.mark.parametrize("tidy", [False, True])
 def test_moved_line_stored_twice_is_cleaned(
-    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
 ) -> None:
-    """This function checks that of an old and a new line of one series only the fetched line stays."""
+    """This function checks that only the fetched line of a series stays, and that a warning says so."""
     path = tmp_path / "nipa.csv"
     _answer(
         session,
@@ -907,7 +939,10 @@ def test_moved_line_stored_twice_is_cleaned(
     )
     bea.get_data("NIPA", tidy=tidy).to_csv(path, index=False)
     _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
-    assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    assert f"{path}: removing 1 stored row(s)" in caplog.text
+    assert "T50405, 5, A, HEALTH" in caplog.text or "HEALTH, 5, 2023" in caplog.text
     stored = pd.read_csv(path)
     assert stored["line_number" if tidy else "LineNumber"].tolist() == [7]
     assert stored["value" if tidy else "DataValue"].tolist() == [52.0]

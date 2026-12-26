@@ -32,6 +32,16 @@ def test_api_error_repeats_every_reason() -> None:
         "40",
         "Parameters are missing. AdditionalDetails: GeoFips entered is invalid",
     )
+    for detail in ("No data exist", {"Description": "No data exist"}):
+        error = {
+            "APIErrorCode": "3",
+            "APIErrorDescription": "Bad.",
+            "ErrorDetail": detail,
+        }
+        assert parsing._api_error({"BEAAPI": {"Error": error}}) == (
+            "3",
+            "Bad. No data exist",
+        )
     assert parsing._api_error({"BEAAPI": {"Error": {"APIErrorCode": "5"}}}) == (
         "5",
         "unknown error",

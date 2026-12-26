@@ -248,13 +248,15 @@ and stored rows that the fetch no longer covers kept. Labels such as
 `DataValueUnformatted`, which repeats the value. MNE's two display orders are
 left out of the key too, unless rows cannot be told apart without them. When BEA
 adds a line to a national accounts or fixed assets table, the stored series below
-it take their new `LineNumber` in the periods the request covers. The update
-is wrapkit's `update_frame`: the file is sorted by the key (`date` last in the
-tidy shape) and has the same bytes on every run. Use the same `tidy` setting
-on every run: a stored file of the other shape raises
+it take their new `LineNumber` in the periods the request covers, and a stored
+line the table no longer has for a series is removed there, with a warning in the
+log. The update is wrapkit's `update_frame`: the file is sorted by the key
+(`date` last in the tidy shape) and has the same bytes on every run. Use the same
+`tidy` setting on every run: a stored file of the other shape raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations(existing, dataset,
-**params)` returns the new and revised rows without writing a file.
+**params)` returns the new and revised rows without writing a file; what
+`update_csv` corrects or removes among the stored rows is in its log only.
 
 One MNE file can hold several selections (direction, classification, ownership
 level, affiliates), since its rows name them. A file from version 0.3.0 or
@@ -263,7 +265,8 @@ a warning, so use it for one selection only, or delete it and fetch it again.
 
 Up to version 0.3.0, a regional cell that BEA withholds was stored as 0 with an
 empty flag. The next `update_csv` of such a CSV makes every one of them missing,
-with the marker in the flag column, also in the rows the request does not cover.
+with the marker in the flag column, also in the rows the request does not cover;
+a warning in the log counts those.
 The [changelog](https://github.com/hmorao95/pybea-client/blob/main/CHANGELOG.md)
 shows how to find and correct them in any file without a new request.
 

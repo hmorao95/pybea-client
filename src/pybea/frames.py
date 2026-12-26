@@ -87,10 +87,12 @@ _LABEL = re.compile(r"(description|(?<!table)(?<!table_)name)$", re.IGNORECASE)
 # The extra columns of the tidy shape, after ``unit``.
 _TIDY_EXTRAS = ("unit_mult", "flag", "note_ref")
 
-# A marker among a row's note references: ``(D)``, or ``2 (NA)`` next to others.
-_MARKER = re.compile(r"(\([A-Z]+\))")
 # The marker of a small amount: the 0 BEA sends with it is rounded, not hidden.
 _SMALL = "(L)"
+# A marker among a row's note references: ``(D)``, or ``2 (NA)`` next to a
+# footnote. ``(L)`` is looked for only where no other marker stands.
+_MARKER = re.compile(r"(\((?!L\))[A-Z]+\))")
+_SMALL_MARKER = re.compile(r"(\(L\))")
 
 # Quarter codes of GDPbyIndustry rows (``I`` to ``IV``, or ``1`` to ``4``).
 _QUARTERS = {"I": 1, "II": 2, "III": 3, "IV": 4, "1": 1, "2": 2, "3": 3, "4": 4}
@@ -133,8 +135,10 @@ def _withheld(numbers: pd.Series, flags: pd.Series, notes: pd.Series) -> pd.Seri
 
     The regional tables send a cell that is suppressed or not available as
     the value ``0`` with the marker in ``NoteRef``. Only a 0 or a blank value
-    counts as such a cell, and a 0 marked ``(L)`` (a small amount) is a
-    number.
+    counts as such a cell, and a 0 marked ``(L)`` alone (a small amount) is a
+    number. Footnote numbers, ``2`` or ``(2)``, are no markers. ``(D)`` and
+    ``(NA)`` have been seen in BEA's answers; any other capital letters in
+    brackets, such as ``(NM)``, are read the same way.
 
     Args:
         numbers (pd.Series): The parsed values.
@@ -144,7 +148,9 @@ def _withheld(numbers: pd.Series, flags: pd.Series, notes: pd.Series) -> pd.Seri
     Returns:
         pd.Series: The marker of each such cell (string), ``<NA>`` elsewhere.
     """
-    markers = notes.astype("string").str.extract(_MARKER, expand=False)
+    text = notes.astype("string")
+    markers = text.str.extract(_MARKER, expand=False)
+    markers = markers.fillna(text.str.extract(_SMALL_MARKER, expand=False))
     small = markers.eq(_SMALL).fillna(value=False).astype(bool)
     shown = numbers.notna() & (numbers.ne(0) | small)
     return markers.mask(shown | flags.notna())
