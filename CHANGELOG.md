@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Require wrapkit 0.11.3 or later (`wrapkit>=0.11.3,<0.12`; it was `>=0.11`).
+  Earlier versions store BEA's answers, and the key that BEA repeats in them,
+  unmasked in a snapshot. pip kept such a version when only this package was
+  upgraded.
+
 ### Fixed
 
 - A client that replays a wrapkit snapshot (`WRAPKIT_SNAPSHOT=replay`) needs no
@@ -44,10 +51,10 @@ for file in Path("snapshot").rglob("*"):
         print(file)
 ```
 
-If it lists a file, delete the folder and record the snapshot again with wrapkit
-0.11.3 or later (`pip install "wrapkit>=0.11.3,<0.12"`). Recording into the same
-folder does not help: the old files stay in it. If the snapshot was already
-passed on, register for a new key and stop using the old one.
+If it lists a file, delete the folder and record the snapshot again with this
+version, which installs wrapkit 0.11.3 or later. Recording into the same folder
+does not help: the old files stay in it. If the snapshot was already passed on,
+register for a new key and stop using the old one.
 
 ## [0.4.0] - 2026-12-26
 
