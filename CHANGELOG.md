@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - When BEA lists several errors, or gives the reason under another key than the
   documented ones, `BEAError` said only "unknown error" or left the reason out.
   The message now holds every reason BEA sends.
+- A parameter given as a pandas Series or Index, a NumPy array, a generator or
+  the keys of a dict was sent to BEA as its printed text. It now counts as a
+  list of values. An empty list (or other empty collection) was sent as an empty
+  parameter; it now raises `ValueError` before any request.
 
 ## [0.3.0] - 2026-12-24
 

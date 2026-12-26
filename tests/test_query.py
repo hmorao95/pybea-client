@@ -2,6 +2,7 @@
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+import pandas as pd  # For values given as a Series, an Index or an array
 import pytest  # For raises
 
 from pybea import query  # For the query helpers
@@ -18,6 +19,29 @@ def test_param_value_joins_lists() -> None:
     assert query._param_value({"Q", "A"}) == "A,Q"
     assert query._param_value(" T10101 ") == "T10101"
     assert query._param_value(3) == "3"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pd.Series(["01001", "48301"], index=[7, 9]),
+        pd.Index(["01001", "48301"]),
+        pd.Series(["01001", "48301"]).to_numpy(),
+        {"01001": 1, "48301": 2},
+        {"01001": 1, "48301": 2}.keys(),
+        (code for code in ("01001", "48301")),
+    ],
+)
+def test_param_value_joins_any_collection(value: object) -> None:
+    """This function checks that a Series, an array, dict keys or a generator count as a list."""
+    assert query._param_value(value) == "01001,48301"
+
+
+@pytest.mark.parametrize("value", [[], (), set(), {}, pd.Series(dtype=str), iter([])])
+def test_query_refuses_an_empty_collection(value: object) -> None:
+    """This function checks that an empty selection raises instead of reaching BEA as no selection."""
+    with pytest.raises(ValueError, match="GeoFips holds no value"):
+        query._query({"TableName": "CAINC1", "GeoFips": value})
 
 
 def test_query_drops_none_and_rejects_reserved() -> None:

@@ -104,7 +104,9 @@ bea.to_csv("gdp.csv", "NIPA", TableName="T10101", Frequency="Q", Year=2024)
 bea.update_csv("gdp.csv", "NIPA", TableName="T10101", Frequency="Q", Year=2024)
 ```
 
-Several values can be a list (sent comma-joined) or a comma-separated string.
+Several values can be a list, a set, a NumPy array, a pandas Series or another
+collection (sent comma-joined) or a comma-separated string; an empty collection
+raises `ValueError`.
 A helper's `None` arguments are not sent, so BEA's defaults apply.
 
 ### Default shape
