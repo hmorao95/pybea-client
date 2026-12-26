@@ -45,6 +45,7 @@ Example:
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import collections  # For the rolling windows of bytes and errors
+import json  # For the way an answer writes a line break inside a key
 import os  # For the BEA_API_KEY environment variable
 import threading  # For guarding the shared byte and error windows
 import time  # For the clock of the rolling windows
@@ -387,8 +388,12 @@ class BEA(BaseClient):
             session=session,
             throttle=_BEAThrottle(requests_per_second, self._meter),
         )
-        # BEA echoes the key upper-cased in the Request block of its answers.
-        self._register_secret(self._api_key.upper() if self._api_key else None)
+        # BEA echoes the key upper-cased in the Request block of its answers,
+        # and JSON writes a line break or a tab inside a key as an escape.
+        if self._api_key:
+            for spelling in (self._api_key, self._api_key.upper()):
+                self._register_secret(spelling)
+                self._register_secret(json.dumps(spelling)[1:-1])
         if session is None:
             self.session.headers["User-Agent"] = self.user_agent
         # In-memory memo of metadata answers for the life of this client.
@@ -503,7 +508,8 @@ class BEA(BaseClient):
             if reason is not None:
                 raise requests.HTTPError(reason)
         if payload is None:
-            snippet = self._mask(resp.text.strip()[:120])
+            # Masked before it is cut: the start of a key cut in two would show.
+            snippet = self._mask(resp.text).strip()[:120]
             msg = (
                 f"BEA answered something that is not JSON (HTTP {status}): {snippet!r}"
             )

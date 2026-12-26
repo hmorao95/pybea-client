@@ -91,6 +91,24 @@ def test_key_is_sent_without_the_blanks_around_it(
     assert "key=missing" in repr(BEA())
 
 
+def test_key_with_a_line_break_inside_stays_out_of_a_snapshot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a key read from two lines is masked where BEA's answer repeats it."""
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "record")
+    key = f"{KEY}\nsecond-line"
+    answer = _load("datasets.json")
+    answer["BEAAPI"]["Request"] = {"ParameterValue": [key, key.upper()]}
+    session = FakeSession()
+    session.queue = [_response(json.dumps(answer))]
+    BEA(api_key=key, session=session).datasets()
+    stored = b"".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
+    assert b"***" in stored
+    assert KEY.upper().encode() not in stored.upper()
+    assert b"SECOND-LINE" not in stored.upper()
+
+
 def test_key_from_environment_is_sent_first(bea: BEA, session: FakeSession) -> None:
     """This function checks that the key comes from BEA_API_KEY and travels as UserID with JSON format."""
     bea.datasets()
@@ -536,6 +554,15 @@ def test_http_error_without_bea_error(bea: BEA, session: FakeSession) -> None:
     with pytest.raises(requests.HTTPError) as info:
         bea.datasets()
     assert KEY not in str(info.value)
+
+
+def test_key_cut_in_two_is_masked(bea: BEA, session: FakeSession) -> None:
+    """This function checks that the text quoted from an answer that is not JSON shows no part of the key."""
+    session.queue = [_response("x" * 100 + KEY)]
+    with pytest.raises(BEAError, match="is not JSON") as info:
+        bea.datasets()
+    assert "x***" in str(info.value)
+    assert KEY[:8] not in str(info.value)
 
 
 def test_http_error_does_not_lead_to_the_key(bea: BEA, session: FakeSession) -> None:

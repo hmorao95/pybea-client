@@ -49,6 +49,8 @@ in the query string, so it is masked as `***` in every log line, error message
 and `repr`. Only a client that replays a
 [wrapkit](https://github.com/hmorao95/wrapkit) snapshot (`WRAPKIT_SNAPSHOT=replay`
 and the folder in `WRAPKIT_SNAPSHOT_DIR`) needs no key, since it sends no request.
+Record a snapshot with wrapkit 0.11.3 or later: BEA repeats the key in its
+answers, and earlier versions stored it with them.
 
 ## Install
 
