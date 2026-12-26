@@ -7,6 +7,94 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Regional data (county, state and metropolitan areas): a cell that BEA
+  withholds was returned as the number 0.** BEA sends a suppressed cell (`(D)`)
+  or one that is not available (`(NA)`) as `DataValue` `0` with the marker in
+  `NoteRef`; the marker was only looked for in `DataValue`, so the value was 0
+  and `flag` empty, in every output and in every version up to 0.3.0. The value
+  is now missing and the marker is in `flag`, for every dataset that marks a
+  cell this way. Other capital letters in brackets, such as `(NM)`, are read
+  the same way, though only `(D)` and `(NA)` have been seen in an answer. A 0
+  without a marker stays 0, and so does a 0 marked `(L)` alone, BEA's marker of
+  a small amount. A value other than 0 is kept, whatever its note.
+  **Files that already hold these zeros:** they are the rows whose value is 0
+  and whose `NoteRef` (`note_ref` in the tidy shape) holds a marker in brackets
+  other than `(L)`. The next `update_csv` that brings rows corrects all of
+  them: those its request covers are among the rows it returns, and a warning
+  in the log counts the others. Outside the request nothing else about a value
+  changes, except that a missing value with such a marker gets it in `flag`. Any
+  CSV can also be corrected without a new request, as below. Sums and averages
+  taken over such rows must be computed again.
+
+  ```python
+  import pandas as pd
+
+  value, note = "DataValue", "NoteRef"  # tidy: "value", "note_ref"
+  df = pd.read_csv("county.csv", dtype=str, keep_default_na=False)
+  marker = df[note].str.extract(r"(\((?!L\))[A-Z]+\))", expand=False)  # not (L)
+  hidden = pd.to_numeric(df[value]).eq(0) & marker.notna()
+  df.loc[hidden, "flag"] = marker[hidden]
+  df.loc[hidden, value] = ""
+  df.to_csv("county.csv", index=False, lineterminator="\n")
+  ```
+- `update_csv` with several tables of the national accounts or of fixed assets
+  in one file: a series that stands on the same line of two tables, such as
+  gross domestic product on line 1 of tables 1.1.1 and 1.1.2, was stored only
+  under the table updated last, and `new_observations` did not report it as new
+  for the other. `TableName` is now part of the row key. No figure was lost
+  (the series is the same in both tables), only the other table's row.
+  **Files that hold several tables:** run `update_csv` once more for each table
+  and period, and the missing rows come back.
+- When BEA adds a line to a table of the national accounts or of fixed assets,
+  the series below it get other line numbers. `update_csv` then stored each of
+  them a second time, next to the rows with the old number and the old value,
+  and `new_observations` called them new. The stored rows now take the fetched
+  line numbers, also where a series stands on two lines. A stored line that the
+  table no longer has for that series and period is removed, with a warning in
+  the log that counts such rows and names the first ones; the series keeps its
+  value for that period on the line the table has now. Periods the request does
+  not cover keep the old line number. No stored file is known to be affected:
+  the last such change known (September 2025) is older than the first release.
+- `update_csv` in the default shape stopped with `SchemaChangeError` when the
+  stored rows had no `NoteRef` column and the fetched ones had, or the reverse.
+  BEA leaves the column out of an answer in which no row has a note, for
+  instance one year of one county. The default shape now always has `NoteRef`,
+  empty where BEA sends none; a stored file without the column gets an empty
+  one at its next update. Nothing needs to be fetched again.
+- `update_csv` on the MNE dataset with another direction of investment,
+  classification, ownership level or selection of affiliates in the same file
+  silently replaced the figures of the first one: BEA's rows carry the same
+  codes and do not repeat these parameters. MNE results now name them in four
+  more columns, `DirectionOfInvestment`, `Classification`, `OwnershipLevel` and
+  `NonbankAffiliatesOnly` (`direction_of_investment` and so on in the tidy
+  shape), which are part of the row key, so the selections stay apart.
+  **MNE files of version 0.3.0 or earlier** have no such columns. They still
+  update as before, with a warning, and must be used for one selection only.
+  A file that was updated with more than one selection holds figures of both
+  and does not say which: delete it and fetch each selection again.
+- An answer with neither data nor an error message, such as that of the
+  `APIDatasetMetaData` dataset, gave an empty table. It now raises `BEAError`.
+  An answer with an empty `Data` list is still an empty table.
+- Rows that BEA sends beside `Results` instead of inside it are now read. BEA's
+  own Python client handles the international investment position (`iip`) this
+  way; without this, such an answer gave an empty table and `update_csv` did
+  not write the file. Whether BEA still answers this way is not confirmed: if
+  `iip` gave you an empty table, run the request again.
+- Accented letters in the names of an answer that is not UTF-8 came out as the
+  replacement character `\ufffd`. Such an answer is now read as Windows-1252.
+  BEA's own Python client reports answers of this kind; whether BEA still sends
+  them, and for which datasets, is not known. A stored file with such a character
+  gets the right name at the next `update_csv` that covers the row.
+- When BEA lists several errors, or gives the reason under another key than the
+  documented ones, `BEAError` said only "unknown error" or left the reason out.
+  The message now holds every reason BEA sends.
+- A parameter given as a pandas Series or Index, a NumPy array, a generator or
+  the keys of a dict was sent to BEA as its printed text. It now counts as a
+  list of values. An empty list (or other empty collection) was sent as an empty
+  parameter; it now raises `ValueError` before any request.
+
 ## [0.3.0] - 2026-12-24
 
 ### Fixed

@@ -7,6 +7,7 @@ dataset name as the API does and turn keyword parameters into query pairs.
 
 from __future__ import annotations  # For postponed evaluation of annotations
 
+from collections.abc import Iterable  # For recognising several values
 from typing import TYPE_CHECKING  # For imports needed only by the type checker
 
 if TYPE_CHECKING:
@@ -65,8 +66,9 @@ def _param_value(value: object) -> str:
     """
     This function renders one parameter value as BEA expects it.
 
-    Several values (a list, tuple, set or range) are joined with commas, as
-    BEA's ``MultipleAcceptedFlag`` parameters take them.
+    Several values (a list, tuple, set, range, generator, NumPy array, pandas
+    Series or Index, or the keys of a dict) are joined with commas, as BEA's
+    ``MultipleAcceptedFlag`` parameters take them.
 
     Args:
         value (object): A string, a number or an iterable of them.
@@ -76,7 +78,7 @@ def _param_value(value: object) -> str:
     """
     if isinstance(value, str):
         return value.strip()
-    if isinstance(value, (list, tuple, set, frozenset, range)):
+    if isinstance(value, Iterable) and not isinstance(value, bytes):
         items = sorted(value, key=str) if isinstance(value, (set, frozenset)) else value
         return ",".join(str(v).strip() for v in items)
     return str(value)
@@ -93,7 +95,8 @@ def _query(params: Mapping[str, object]) -> list[tuple[str, str]]:
         list[tuple[str, str]]: The (name, value) pairs.
 
     Raises:
-        ValueError: If a parameter tries to set the key, method or format.
+        ValueError: If a parameter tries to set the key, method or format, or
+            is an empty list (or other empty collection).
     """
     reserved = {"userid", "method", "resultformat", "datasetname"}
     pairs: list[tuple[str, str]] = []
@@ -103,5 +106,12 @@ def _query(params: Mapping[str, object]) -> list[tuple[str, str]]:
         if name.lower() in reserved:
             msg = f"{name} is set by the client; do not pass it as a parameter."
             raise ValueError(msg)
-        pairs.append((name, _param_value(value)))
+        text = _param_value(value)
+        if not text and not isinstance(value, str):
+            msg = (
+                f"{name} holds no value. Leave it out, or pass None, for BEA's "
+                "default; pass 'ALL' for everything where BEA takes it."
+            )
+            raise ValueError(msg)
+        pairs.append((name, text))
     return pairs

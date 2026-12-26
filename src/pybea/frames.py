@@ -2,8 +2,9 @@
 This module turns BEA's data rows into DataFrames (no HTTP).
 
 Values arrive as text formatted with commas, and suppressed or missing cells
-carry markers such as ``(D)`` or ``(NA)``: they become NaN, with the marker
-kept in a ``flag`` column. Period labels (``2024``, ``2024Q3``, ``2024M07``)
+carry markers such as ``(D)`` or ``(NA)``, in the value or (then with the value
+``0``) in the note reference: they become NaN, with the marker kept in a
+``flag`` column. Period labels (``2024``, ``2024Q3``, ``2024M07``)
 become dates, and the opt-in tidy shape puts the series code into
 ``variable`` and the number into ``value``.
 """
@@ -29,7 +30,7 @@ from pybea.parsing import _records  # For the data records of an answer
 
 if TYPE_CHECKING:
     # Imported only for type checking; these names are used purely in annotations.
-    from collections.abc import Mapping, Sequence  # For argument types
+    from collections.abc import Iterable, Mapping, Sequence  # For argument types
 
     # polars is an optional extra, imported lazily at runtime (as_polars).
     import polars as pl  # For the polars return type
@@ -41,6 +42,18 @@ _VALUE = "DataValue"
 # place in BEA's table; none of the three identifies a row.
 _UNFORMATTED = "DataValueUnformatted"
 _LAYOUT = ("TableColumnDisplayOrder", "TableRowDisplayOrder")
+# The place of a series in a national accounts or fixed assets table; it moves
+# when BEA adds a line.
+_LINE = "LineNumber"
+# Parameters of an MNE request that change what its rows mean and that the rows
+# do not repeat: the same series, row and column codes stand for inward and
+# outward investment, or for majority-owned and all affiliates.
+_SELECTION = (
+    "DirectionOfInvestment",
+    "Classification",
+    "OwnershipLevel",
+    "NonbankAffiliatesOnly",
+)
 _UNIT = "CL_UNIT"
 _UNIT_MULT = "UNIT_MULT"
 _NOTE = "NoteRef"
@@ -67,11 +80,19 @@ _VARIABLE_COLUMNS = ("SeriesCode", "TimeSeriesId", "Code", "SeriesID", "TableID"
 _RENAMES = {"IndustrYDescription": "industry_description"}
 
 # Label columns: compared as values, not used as keys, by the incremental
-# helpers (BEA rewords them now and then).
-_LABEL = re.compile(r"(description|name)$", re.IGNORECASE)
+# helpers (BEA rewords them now and then). TableName holds a code: a series can
+# stand on the same line of two tables.
+_LABEL = re.compile(r"(description|(?<!table)(?<!table_)name)$", re.IGNORECASE)
 
 # The extra columns of the tidy shape, after ``unit``.
 _TIDY_EXTRAS = ("unit_mult", "flag", "note_ref")
+
+# The marker of a small amount: the 0 BEA sends with it is rounded, not hidden.
+_SMALL = "(L)"
+# A marker among a row's note references: ``(D)``, or ``2 (NA)`` next to a
+# footnote. ``(L)`` is looked for only where no other marker stands.
+_MARKER = re.compile(r"(\((?!L\))[A-Z]+\))")
+_SMALL_MARKER = re.compile(r"(\(L\))")
 
 # Quarter codes of GDPbyIndustry rows (``I`` to ``IV``, or ``1`` to ``4``).
 _QUARTERS = {"I": 1, "II": 2, "III": 3, "IV": 4, "1": 1, "2": 2, "3": 3, "4": 4}
@@ -106,6 +127,33 @@ def _numbers(values: pd.Series) -> tuple[pd.Series, pd.Series]:
     marker = numbers.isna() & text.notna() & text.ne("")
     flags = text.where(marker.fillna(value=False).astype(bool))
     return numbers, flags
+
+
+def _withheld(numbers: pd.Series, flags: pd.Series, notes: pd.Series) -> pd.Series:
+    """
+    This function finds the cells whose marker stands only in the note reference.
+
+    The regional tables send a cell that is suppressed or not available as
+    the value ``0`` with the marker in ``NoteRef``. Only a 0 or a blank value
+    counts as such a cell, and a 0 marked ``(L)`` alone (a small amount) is a
+    number. Footnote numbers, ``2`` or ``(2)``, are no markers. ``(D)`` and
+    ``(NA)`` have been seen in BEA's answers; any other capital letters in
+    brackets, such as ``(NM)``, are read the same way.
+
+    Args:
+        numbers (pd.Series): The parsed values.
+        flags (pd.Series): Their flags; a flagged cell is left out.
+        notes (pd.Series): The ``NoteRef`` column.
+
+    Returns:
+        pd.Series: The marker of each such cell (string), ``<NA>`` elsewhere.
+    """
+    text = notes.astype("string")
+    markers = text.str.extract(_MARKER, expand=False)
+    markers = markers.fillna(text.str.extract(_SMALL_MARKER, expand=False))
+    small = markers.eq(_SMALL).fillna(value=False).astype(bool)
+    shown = numbers.notna() & (numbers.ne(0) | small)
+    return markers.mask(shown | flags.notna())
 
 
 def _period_label(row_year: object, quarter: object) -> str:
@@ -204,7 +252,8 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
 
     BEA's columns are kept as they come. A parsed ``date`` goes first,
     ``DataValue`` becomes float64 (markers in a ``flag`` column right after
-    it) and ``UNIT_MULT`` an integer. The footnotes go into
+    it) and ``UNIT_MULT`` an integer. ``NoteRef`` is always there, since BEA
+    leaves it out of an answer in which no row has a note. The footnotes go into
     ``frame.attrs["notes"]``, a mapping of ``NoteRef`` to text.
 
     Args:
@@ -225,9 +274,13 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
         frame.attrs["notes"] = notes
         return frame
     frame.insert(0, "date", _dates(_labels(frame)))
+    if _NOTE not in frame.columns:
+        frame[_NOTE] = pd.Series(pd.NA, index=frame.index, dtype="string")
     if _VALUE in frame.columns:
         numbers, flags = _numbers(frame[_VALUE])
-        frame[_VALUE] = numbers
+        markers = _withheld(numbers, flags, frame[_NOTE])
+        frame[_VALUE] = numbers.mask(markers.notna())
+        flags = flags.fillna(markers)
         frame.insert(list(frame.columns).index(_VALUE) + 1, "flag", flags)
     if _UNIT_MULT in frame.columns:
         frame[_UNIT_MULT] = pd.to_numeric(frame[_UNIT_MULT], errors="coerce").astype(
@@ -235,6 +288,29 @@ def _data_frame(results: Sequence[Mapping[str, Any]]) -> pd.DataFrame:
         )
     frame.attrs["notes"] = notes
     return frame
+
+
+def _add_selection(frame: pd.DataFrame, pairs: Iterable[tuple[str, str]]) -> None:
+    """
+    This function adds to MNE rows the parameters that tell two selections apart.
+
+    The columns take the names BEA gives the parameters and hold the values
+    asked for, in lower case, as BEA reads them in any case; a parameter that
+    was not given is missing.
+
+    Args:
+        frame (pd.DataFrame): The default-shape frame, changed in place; an
+            empty one is left alone.
+        pairs (Iterable[tuple[str, str]]): The request's parameters.
+    """
+    if frame.empty:
+        return
+    asked = {name.lower(): value.lower() for name, value in pairs}
+    for col in _SELECTION:
+        if col not in frame.columns:
+            frame[col] = pd.Series(
+                asked.get(col.lower()), index=frame.index, dtype="string"
+            )
 
 
 def _variable_column(frame: pd.DataFrame) -> str | None:
@@ -311,7 +387,7 @@ def _to_tidy(frame: pd.DataFrame, dataset: str) -> pd.DataFrame:
     extras = {
         "unit_mult": frame[_UNIT_MULT] if _UNIT_MULT in frame.columns else None,
         "flag": frame["flag"],
-        "note_ref": frame[_NOTE] if _NOTE in frame.columns else None,
+        "note_ref": frame[_NOTE],
     }
     mne = {snake(c): frame[c] for c in (_UNFORMATTED, *_LAYOUT) if c in frame.columns}
     for col, values in (extras | mne).items():

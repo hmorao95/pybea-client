@@ -17,7 +17,9 @@ BEA reports errors in the JSON body (``Results.Error.APIErrorCode`` and
 ``APIErrorDescription``), sometimes with HTTP 200; :class:`BEA` turns them into
 :class:`~pybea.exceptions.BEAError`. Values arrive as text formatted with
 commas, and suppressed or missing cells carry markers such as ``(D)`` or
-``(NA)``: they become NaN, with the marker kept in a ``flag`` column.
+``(NA)``: they become NaN, with the marker kept in a ``flag`` column. The
+regional tables send such a cell as ``0`` with the marker in ``NoteRef``; it is
+read the same way.
 
 BEA limits each UserID to 100 requests, 100 MB of data and 30 errors a minute,
 and locks a user who exceeds any of them out for a minute. :class:`BEA` spaces
@@ -67,22 +69,30 @@ from wrapkit.incremental import (
     read_existing,  # For reading an earlier extract
     select_new,  # For picking new and revised rows
     update_frame,  # For the shared CSV update
+    upsert,  # For sorting a repaired file as the update does
 )
-from wrapkit.io import write_frame  # For the CSV/Excel/Parquet/JSON writers
+from wrapkit.io import (
+    frame_format,  # For refusing a file that is not a CSV
+    write_frame,  # For the CSV/Excel/Parquet/JSON writers
+)
 from wrapkit.log import package_logger  # For the package logger
 
 from pybea.exceptions import BEAError  # For the API error type
 from pybea.frames import (
     _LABEL,  # For the label column
     _LAYOUT,  # For the display-order columns
+    _LINE,  # For the line-number column
     _NOTE,  # For the note column
+    _SELECTION,  # For the selection columns of MNE rows
     _TIDY_EXTRAS,  # For the extra tidy columns
     _UNFORMATTED,  # For the repeated value column
     _UNIT,  # For the unit column
     _UNIT_MULT,  # For the unit multiplier column
     _VALUE,  # For the value column
+    _add_selection,  # For naming the selection in MNE rows
     _data_frame,  # For the default data frame
     _finish,  # For the opt-in output options
+    _withheld,  # For the withheld cells of a stored file
 )
 from pybea.parsing import _api_error, _records, _results  # For reading the API answers
 from pybea.query import _dataset, _query  # For dataset names and query parameters
@@ -345,7 +355,8 @@ class BEA(BaseClient):
     # The key travels in the query string: masked there in log lines, in
     # error messages and in the URLs urllib3 logs.
     key_params = _KEY_PARAMS
-    # Answers are decoded with the encoding requests picks, not a forced one.
+    # Answers are decoded with the encoding requests picks, not a forced one;
+    # _check sets Windows-1252 on an answer that is not UTF-8.
     response_encoding = None
     # A caller's session keeps a User-Agent of its own (requests' default one
     # is replaced by the client's).
@@ -439,7 +450,9 @@ class BEA(BaseClient):
         This method turns BEA's error objects, HTTP errors and non-JSON answers into errors.
 
         An error object in an HTTP 200 answer is counted towards the error
-        limit here (:meth:`_on_answer` counts only HTTP errors).
+        limit here (:meth:`_on_answer` counts only HTTP errors). An answer
+        that is not valid UTF-8 is read as Windows-1252: BEA's own client
+        reports such answers, and accented letters would otherwise be lost.
 
         Args:
             resp (requests.Response): The final answer.
@@ -453,6 +466,10 @@ class BEA(BaseClient):
         """
         del label
         status = resp.status_code
+        try:
+            resp.content.decode("utf-8")
+        except UnicodeDecodeError:
+            resp.encoding = "cp1252"
         try:
             payload = resp.json()
         except ValueError:
@@ -712,7 +729,11 @@ class BEA(BaseClient):
             columns, with ``date`` first, ``DataValue`` as float64 and a
             ``flag`` column after it; ``frame.attrs["notes"]`` maps each
             ``NoteRef`` to its text (pandas only).
-        """
+
+        Raises:
+            BEAError: If BEA answers with an error, or without a ``Data``
+                list (as it does for ``APIDatasetMetaData``).
+        """  # ruff: ignore[extraneous-docstring-exception] - raised by _get
         return self._get(dataset, tidy=tidy, as_polars=as_polars, **params)
 
     def _get(
@@ -729,10 +750,24 @@ class BEA(BaseClient):
 
         Returns:
             pd.DataFrame | pl.DataFrame: See :meth:`get_data`.
+
+        Raises:
+            BEAError: If the answer has no ``Data`` list.
         """
         name = _dataset(dataset)
-        results = self._request("GetData", [("DatasetName", name), *_query(params)])
+        pairs = _query(params)
+        results = self._request("GetData", [("DatasetName", name), *pairs])
+        if not any("Data" in result for result in results):
+            msg = (
+                f"BEA answered the {name} request without a Data list and "
+                "without an error message, so there are no rows to return. "
+                "Check the parameters; the answer of APIDatasetMetaData always "
+                "has another form, which pybea does not read."
+            )
+            raise BEAError(msg)
         frame = _data_frame(results)
+        if name == "MNE":
+            _add_selection(frame, pairs)
         _log.info("%s: %d rows", name, len(frame))
         return _finish(frame, name, tidy=tidy, as_polars=as_polars)
 
@@ -1264,8 +1299,9 @@ class BEA(BaseClient):
         unit, the multiplier, the note references and the labels (the
         ``date`` is derived from the period columns, which are in the key).
         In the tidy shape it is the dimensions, ``variable`` and ``date``.
-        Labels (columns ending in ``Description`` or ``Name``) are compared,
-        not keyed: BEA rewords them now and then. So is MNE's
+        Labels (columns ending in ``Description`` or ``Name``, but not the
+        table code in ``TableName``) are compared, not keyed: BEA rewords
+        them now and then. So is MNE's
         ``DataValueUnformatted``, which repeats the value. MNE's display
         orders are neither, since they only place a cell in BEA's table; they
         join the key when the fetched rows cannot be told apart without them.
@@ -1299,10 +1335,236 @@ class BEA(BaseClient):
             keys += layout
         return keys, [*values, *labels]
 
+    def _read_stored(
+        self, existing: pd.DataFrame | str | Path, fresh: pd.DataFrame, *, tidy: bool
+    ) -> tuple[pd.DataFrame, pd.DataFrame, list[str], list[str]]:
+        """
+        This method reads an earlier extract and says how to compare it with the fetched rows.
+
+        An MNE extract of pybea-client 0.3.0 or earlier lacks the columns that
+        name its selection. The fetched rows then go without them, so the
+        extract keeps its columns, and a warning says so.
+
+        Args:
+            existing (pd.DataFrame | str | Path): The extract, or its CSV; a
+                missing file gives no rows.
+            fresh (pd.DataFrame): The fetched rows.
+            tidy (bool): Whether they are in the tidy shape.
+
+        Returns:
+            tuple[pd.DataFrame, pd.DataFrame, list[str], list[str]]: The
+            stored rows, the fetched rows, the key columns and the compared
+            columns.
+        """
+        number = "value" if tidy else _VALUE
+        keys, compared = self._row_key(fresh, tidy=tidy)
+        stored = read_existing(existing, fresh, [number], text_cols=keys)
+        selection = {*_SELECTION, *map(snake, _SELECTION)}
+        unnamed = [c for c in keys if c in selection and c not in stored.columns]
+        if unnamed and number in stored.columns:
+            _log.warning(
+                "The stored MNE extract does not say which direction, "
+                "classification, ownership level and affiliates it holds "
+                "(pybea-client 0.3.0 and earlier did not store them). The "
+                "fetched rows replace stored ones with the same codes: use the "
+                "extract for one selection only, or delete it and fetch it again."
+            )
+            fresh = fresh.drop(columns=unnamed)
+            keys, compared = self._row_key(fresh, tidy=tidy)
+        return stored, fresh, keys, compared
+
+    @staticmethod
+    def _restore_names(
+        stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+    ) -> pd.DataFrame:
+        """
+        This method puts back the accented letters that an earlier version misread in key columns.
+
+        pybea-client 0.3.0 and earlier read a Windows-1252 answer as UTF-8.
+        Some keys hold names (MNE's ``Row`` and ``Column``), which would no
+        longer match the fetched ones.
+
+        Args:
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no such name is found, else
+            a corrected copy.
+        """
+        for col in set(keys) - {"date"}:
+            names = fresh[col].dropna().astype(str).unique()
+            misread = {
+                name.encode("cp1252", "replace").decode("utf-8", "replace"): name
+                for name in names
+                if not name.isascii()
+            }
+            if stored[col].isin(list(misread)).any():
+                stored = stored.assign(**{col: stored[col].replace(misread)})
+        return stored
+
+    @staticmethod
+    def _follow_lines(
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        path: Path | None = None,
+    ) -> pd.DataFrame:
+        """
+        This method gives stored rows the line their series has in the fetched table.
+
+        BEA renumbers the lines of a table when it adds one, and the line is
+        part of the row key, since a series can stand on two lines. A request
+        always brings a whole table, so where it holds a stored series and
+        period on other lines only, the series has moved: its stored lines
+        that are gone take the fetched ones that are new, in order, and a
+        stored line left over is dropped: the fetch gives that series and
+        period on the lines the table has now. Rows of periods or series the
+        fetch does not hold are kept as they are.
+
+        Args:
+            stored (pd.DataFrame): The stored rows.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+            path (Path | None): The stored CSV, for the warning about dropped
+                rows; ``None`` when no file is changed.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no line moved, else a
+            renumbered copy.
+        """
+        line = next((c for c in keys if c in {_LINE, snake(_LINE)}), None)
+        if line is None:
+            return stored
+        others = [c for c in keys if c != line]
+
+        def in_order(rows: pd.DataFrame) -> pd.DataFrame:
+            numbers = pd.to_numeric(rows[line], errors="coerce")
+            rows = rows.loc[numbers.sort_values(kind="stable").index]
+            return rows.assign(place=rows.groupby(others).cumcount())
+
+        have, got = key_strings(stored, keys), key_strings(fresh, keys)
+        rows, fetched = map(pd.MultiIndex.from_frame, (have, got))
+        moved = ~rows.isin(fetched) & pd.MultiIndex.from_frame(have[others]).isin(
+            pd.MultiIndex.from_frame(got[others])
+        )
+        if not moved.any():
+            return stored
+        places = in_order(got[~fetched.isin(rows)]).rename(columns={line: "to"})
+        left = in_order(have[moved]).reset_index(names="row")
+        lines = left.merge(places, on=[*others, "place"], how="left").set_index("row")
+        gone = lines.index[lines["to"].isna()]
+        lines = lines.drop(index=gone)
+        _log.info("%d stored rows moved to another line of their table", len(lines))
+        if path is not None and len(gone):
+            _log.warning(
+                "%s: removing %d stored row(s) on a line that their table no "
+                "longer has; the fetched rows give the same series and periods "
+                "on its present lines. First ones (%s): %s",
+                path,
+                len(gone),
+                ", ".join(keys),
+                "; ".join(have.loc[gone[:5]].agg(", ".join, axis=1)),
+            )
+        stored = stored.drop(index=gone)
+        stored.loc[lines.index, line] = lines["to"]
+        return stored
+
+    @staticmethod
+    def _mark_withheld(
+        path: Path,
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        number: str,
+    ) -> pd.DataFrame:
+        """
+        This method blanks the stored zeros of cells that BEA withholds.
+
+        pybea-client 0.3.0 and earlier stored a cell whose marker stands in
+        the note reference as 0, with no flag. The rows the fetch covers are
+        left to the update, which reports them as revised.
+
+        Args:
+            path (Path): The stored CSV, for the log.
+            stored (pd.DataFrame): Its rows.
+            fresh (pd.DataFrame): The fetched rows, with the same columns.
+            keys (list[str]): The key columns.
+            number (str): The value column, parsed as a number.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when it holds no such cell, else
+            a corrected copy.
+        """
+        note = _NOTE if number == _VALUE else snake(_NOTE)
+        if not {number, note, "flag"} <= set(stored.columns):
+            return stored
+        have = pd.MultiIndex.from_frame(key_strings(stored, keys))
+        fetched = pd.MultiIndex.from_frame(key_strings(fresh, keys))
+        markers = _withheld(stored[number], stored["flag"], stored[note]).mask(
+            have.isin(fetched)
+        )
+        hidden = markers.notna()
+        if not hidden.any():
+            return stored
+        _log.warning(
+            "%s held %d value(s) that BEA withholds, outside this request, as 0 "
+            "or without a flag (pybea-client 0.3.0 and earlier): they are now "
+            "missing, with BEA's marker in the flag column",
+            path,
+            int(hidden.sum()),
+        )
+        return stored.assign(
+            **{
+                number: stored[number].mask(hidden),
+                "flag": stored["flag"].astype("string").fillna(markers),
+            }
+        )
+
+    @classmethod
+    def _repair(
+        cls,
+        path: Path,
+        stored: pd.DataFrame,
+        fresh: pd.DataFrame,
+        keys: list[str],
+        order: list[str],
+        number: str,
+    ) -> None:
+        """
+        This method prepares a stored file for its update.
+
+        It follows the series BEA moved to another line and corrects what an
+        earlier version stored wrongly. The file is written once, and only if
+        something changed.
+
+        Args:
+            path (Path): The stored CSV; it may not exist yet.
+            stored (pd.DataFrame): Its rows.
+            fresh (pd.DataFrame): The fetched rows.
+            keys (list[str]): The key columns.
+            order (list[str]): The sort columns.
+            number (str): The value column, parsed as a number.
+        """
+        repaired = stored
+        if _NOTE in fresh.columns and _NOTE not in stored.columns:
+            # 0.3.0 and earlier left the column out when no row had a note.
+            repaired = stored.assign(**{_NOTE: None})
+        if set(repaired.columns) != set(fresh.columns):
+            return  # another shape: the update raises SchemaChangeError
+        repaired = cls._restore_names(repaired, fresh, keys)
+        repaired = cls._follow_lines(repaired, fresh, keys, path)
+        repaired = cls._drop_repeats(path, repaired, fresh, keys)
+        repaired = cls._mark_withheld(path, repaired, fresh, keys, number)
+        if repaired is not stored:
+            repaired = upsert(repaired, repaired.iloc[:0], keys, order)  # sorted
+            write_frame(repaired, path, "csv")
+
     @staticmethod
     def _drop_repeats(
-        path: Path, fresh: pd.DataFrame, keys: list[str], number: str
-    ) -> None:
+        path: Path, stored: pd.DataFrame, fresh: pd.DataFrame, keys: list[str]
+    ) -> pd.DataFrame:
         """
         This method leaves one stored row for each key an MNE file holds more than once.
 
@@ -1312,23 +1574,24 @@ class BEA(BaseClient):
         update that follows gives it the fetched value.
 
         Args:
-            path (Path): The stored CSV; it may not exist yet.
-            fresh (pd.DataFrame): The fetched rows.
+            path (Path): The stored CSV, for the messages.
+            stored (pd.DataFrame): Its rows.
+            fresh (pd.DataFrame): The fetched rows, with the same columns.
             keys (list[str]): The key columns.
-            number (str): The value column, parsed as a number.
+
+        Returns:
+            pd.DataFrame: ``stored`` itself when no key repeats, else the
+            rows without the repeats.
 
         Raises:
             ValueError: If the fetch does not cover a repeated key.
         """
         if not {_UNFORMATTED, snake(_UNFORMATTED)} & set(fresh.columns):
-            return  # not MNE
-        stored = read_existing(path, fresh, [number], text_cols=keys)
-        if set(stored.columns) != set(fresh.columns):
-            return  # another shape: the update raises SchemaChangeError
+            return stored  # not MNE
         have = pd.MultiIndex.from_frame(key_strings(stored, keys))
         repeated = have.duplicated(keep=False)
         if not repeated.any():
-            return
+            return stored
         fetched = pd.MultiIndex.from_frame(key_strings(fresh, keys))
         left = have[repeated & ~have.isin(fetched)].unique()
         if len(left):
@@ -1343,8 +1606,8 @@ class BEA(BaseClient):
             )
             raise ValueError(msg)
         extra = have.duplicated()
-        write_frame(stored[~extra].reset_index(drop=True), path, "csv")
-        _log.info("Removed %d repeated rows from %s", int(extra.sum()), path)
+        _log.info("Removing %d repeated rows from %s", int(extra.sum()), path)
+        return stored[~extra].reset_index(drop=True)
 
     def new_observations(
         self,
@@ -1356,6 +1619,9 @@ class BEA(BaseClient):
     ) -> pd.DataFrame:
         """
         This method fetches only the rows missing from an earlier extract.
+
+        Nothing is written. :meth:`update_csv` returns the same rows; what it
+        corrects or removes among the stored rows is in its log only.
 
         Args:
             existing (pd.DataFrame | str | Path): The earlier extract, as a
@@ -1372,9 +1638,10 @@ class BEA(BaseClient):
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
-        keys, compared = self._row_key(fresh, tidy=tidy)
-        number = "value" if tidy else _VALUE
-        stored = read_existing(existing, fresh, [number], text_cols=keys)
+        stored, fresh, keys, compared = self._read_stored(existing, fresh, tidy=tidy)
+        if not stored.empty:
+            stored = self._restore_names(stored.reset_index(drop=True), fresh, keys)
+            stored = self._follow_lines(stored, fresh, keys)
         repeat = snake(_UNFORMATTED) if tidy else _UNFORMATTED
         if repeat in stored.columns and pd.api.types.is_numeric_dtype(stored[repeat]):
             # A caller's frame read with pandas holds numbers, not BEA's text.
@@ -1392,6 +1659,12 @@ class BEA(BaseClient):
         The first run writes the whole extract. Later runs upsert on the row
         key (see :meth:`new_observations`): new rows are added, revised
         values overwritten, and stored rows the fetch no longer covers kept.
+        One file can hold several tables, areas or MNE selections.
+        A series that BEA moved to another line of its table keeps one row
+        for each period and takes the new line number; a stored line that the
+        table no longer has is removed there, with a warning in the log. Zeros
+        that pybea-client 0.3.0 and earlier stored for cells BEA withholds
+        become missing in the whole file, also with a warning.
         The update is wrapkit's ``update_frame``: rows are sorted by the key
         (``date`` last in the tidy shape), the file has the same bytes on
         every run, and a stored file with other columns (the other shape)
@@ -1412,10 +1685,13 @@ class BEA(BaseClient):
             pd.DataFrame: The rows added or revised (empty when up to date).
 
         Raises:
-            ValueError: If the file holds several values for a row that the
-                fetch does not cover.
-        """  # ruff: ignore[extraneous-docstring-exception] - raised by _drop_repeats
+            ValueError: If ``path`` is not a CSV, or if the file holds several
+                values for a row that the fetch does not cover.
+        """
         path = Path(path)
+        if frame_format(path) != "csv":
+            msg = f"update_csv updates CSV files, got {path}."
+            raise ValueError(msg)
         params.pop("as_polars", None)
         tidy = bool(params.get("tidy"))
         fresh: pd.DataFrame = self.get_data(dataset, **params)
@@ -1427,10 +1703,10 @@ class BEA(BaseClient):
             else:
                 _log.info("%s is already up to date", path)
             return fresh
-        keys, compared = self._row_key(fresh, tidy=tidy)
+        stored, fresh, keys, compared = self._read_stored(path, fresh, tidy=tidy)
         number = "value" if tidy else _VALUE
         order = [*(c for c in keys if c != "date"), "date"] if tidy else keys
-        self._drop_repeats(path, fresh, keys, number)
+        self._repair(path, stored, fresh, keys, order, number)
         result = update_frame(
             path,
             fresh,

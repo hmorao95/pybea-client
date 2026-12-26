@@ -127,10 +127,24 @@ Everything else below is from the guide only.
 - Data: `Results.Data` (one object per cell) and `Results.Notes`
   (`NoteRef`, `NoteText`). `DataValue` is text "formatted with commas" and
   may be blank; the regional tables use markers such as `(D)` and `(NA)`.
+  They send such a cell as `DataValue` `0` with the marker in `NoteRef` (an
+  answer kept in the tests of BEA's own client, `us-bea/beaapi`), so
+  `_withheld` reads the marker there too. `(L)` is a small amount: its 0 stays.
   `TimePeriod` is `YYYY`, `YYYYQn` or `YYYYMx` (NIPA). GDPbyIndustry's rows
   carry `Year` and `Quarter` instead (from common knowledge of the API, not
   the guide); `_labels` builds `2024Q1` from `I`..`IV` or `1`..`4`. Its
   description column is spelled `IndustrYDescription`.
+- BEA's own client also reads rows at `BEAAPI.Data`, beside `Results`, with the
+  comment that IIP does this; not seen in an answer here. `_results` reads
+  both. `APIDatasetMetaData` answers with `BEAAPI.Datasets` and no `Results`
+  (from the code of BEA's client): `get_data` raises `BEAError` for an answer
+  without a `Data` list.
+- MNE rows do not repeat the request's `DirectionOfInvestment`,
+  `Classification`, `OwnershipLevel` and `NonbankAffiliatesOnly` (columns as
+  printed on BEA's page https://us-bea.github.io/beaapi/iTables_MNE.html), so
+  `_add_selection` adds them from the request.
+- A national accounts request always brings a whole table. `LineNumber` moves
+  when BEA adds a line; `_follow_lines` renumbers the stored rows first.
 - Errors: `Results.Error` with `APIErrorCode`, `APIErrorDescription` and
   sometimes `ErrorDetail.Description`, often with HTTP 200. `_api_error`
   also looks under `BEAAPI.Error`. Error 1 is an invalid UserID, 7 the

@@ -177,6 +177,77 @@ def test_markers_become_nan_with_flag(bea: BEA) -> None:
     assert frame["GeoFips"].iloc[0] == "01001"
 
 
+def _county(
+    fips: str, value: str, note: str | None = None, year: str = "2023"
+) -> dict[str, str | None]:
+    """This function returns one made-up Regional row; ``NoteRef`` is left out without a note."""
+    row: dict[str, str | None] = {
+        "Code": "CAINC5N-500",
+        "GeoFips": fips,
+        "GeoName": f"County {fips}",
+        "TimePeriod": year,
+        "CL_UNIT": "Thousands of dollars",
+        "UNIT_MULT": "3",
+        "DataValue": value,
+    }
+    return row if note is None else row | {"NoteRef": note}
+
+
+def _nipa(
+    table: str, code: str, line: str, value: str, year: str = "2023"
+) -> dict[str, str | None]:
+    """This function returns one made-up NIPA row."""
+    return {
+        "TableName": table,
+        "SeriesCode": code,
+        "LineNumber": line,
+        "LineDescription": f"Series {code}",
+        "TimePeriod": year,
+        "METRIC_NAME": "Current Dollars",
+        "CL_UNIT": "Level",
+        "UNIT_MULT": "6",
+        "DataValue": value,
+        "NoteRef": table,
+    }
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_withheld_cells_sent_as_zero_are_missing(
+    bea: BEA, session: FakeSession, *, tidy: bool
+) -> None:
+    """This function checks that a 0 noted (D) or (NA) is missing; a true, small (L) or footnoted 0 stays."""
+    rows = [
+        _county("48301", "0", "(D)"),
+        _county("48303", "812,000", " "),
+        _county("48305", "0", "(NA)"),
+        _county("48307", "0", " "),
+        _county("48309", "0", "(L)"),
+        _county("48311", "(D)", "(D)"),
+        _county("48313", "0", "2 (D)"),
+        _county("48315", "", "(NA)"),
+        _county("48317", "7", "(D)"),
+        _county("48319", "0", "(L), (D)"),
+        _county("48321", "0", "(2)"),
+        _county("48323", "", "(L)"),
+    ]
+    value = "value" if tidy else "DataValue"
+    expected = [None, 812000.0, None, 0.0, 0.0, None, None, None, 7.0, None, 0.0, None]
+    flags = ["(D)", None, "(NA)", None, None, "(D)", "(D)", "(NA)", None]
+    flags += ["(D)", None, "(L)"]
+    _answer(session, *rows)
+    frame = bea.regional("CAINC5N", 500, "TX", 2023, tidy=tidy)
+    assert frame[value].astype(object).where(frame[value].notna(), None).tolist() == (
+        expected
+    )
+    assert frame["flag"].astype(object).where(frame["flag"].notna(), None).tolist() == (
+        flags
+    )
+    _answer(session, *rows)
+    polars = bea.regional("CAINC5N", 500, "TX", 2023, tidy=tidy, as_polars=True)
+    assert polars["flag"].to_list() == flags
+    assert polars[value].fill_nan(None).to_list() == expected
+
+
 def test_nipa_tidy(bea: BEA, session: FakeSession) -> None:
     """This function checks NIPA in the tidy shape: SeriesCode is the variable, frequency is derived."""
     frame = bea.nipa("T10101", frequency=["A", "Q"], year=[2023, 2024], tidy=True)
@@ -284,7 +355,7 @@ def test_none_parameters_are_left_out(bea: BEA, session: FakeSession) -> None:
 
 
 def test_empty_data(bea: BEA, session: FakeSession) -> None:
-    """This function checks that an answer without Data gives empty frames in both shapes."""
+    """This function checks that an answer with an empty Data list gives empty frames in both shapes."""
     session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {"Data": []}}}
     frame = bea.nipa("T10101", "A", 2024)
     assert frame.empty
@@ -292,6 +363,54 @@ def test_empty_data(bea: BEA, session: FakeSession) -> None:
     tidy = bea.nipa("T10101", "A", 2024, tidy=True)
     assert tidy.empty
     assert list(tidy.columns)[-4:] == ["unit", "unit_mult", "flag", "note_ref"]
+
+
+def test_rows_beside_results_are_read(bea: BEA, session: FakeSession) -> None:
+    """This function checks that rows sent at BEAAPI.Data, next to Results, are read (once)."""
+    rows = [{"TimeSeriesId": "X", "TimePeriod": "2023", "DataValue": "-4,000"}]
+    notes = [{"NoteRef": "1", "NoteText": "A note."}]
+    owns: list[dict[str, Any]] = [{}, {"Data": []}, {"Data": rows}]
+    for own in owns:
+        results = {"Notes": notes, **own}
+        body = {"BEAAPI": {"Request": {}, "Results": results, "Data": rows}}
+        session.queue.append(_response(json.dumps(body)))
+        frame = bea.iip("FinAssetsExclFinDeriv", "ChgPosPrice", "A")
+        assert frame["DataValue"].tolist() == [-4000.0]
+        assert frame.attrs["notes"] == {"1": "A note."}
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        {"Results": {}},
+        {"Results": {"Notes": []}},
+        {"Datasets": [{"Datasetname": "NIPA", "APITable": []}]},
+    ],
+)
+def test_answer_without_data_is_an_error(
+    bea: BEA, session: FakeSession, tmp_path: Path, root: dict[str, Any]
+) -> None:
+    """This function checks that an answer without a Data list raises instead of passing for no data."""
+    body = json.dumps({"BEAAPI": {"Request": {}, **root}})
+    session.queue = [_response(body), _response(body)]
+    with pytest.raises(BEAError, match="without a Data list"):
+        bea.get_data("APIDatasetMetaData")
+    with pytest.raises(BEAError, match="without a Data list"):
+        bea.update_csv(tmp_path / "x.csv", "APIDatasetMetaData")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+def test_names_are_read_in_utf8_and_windows_1252(
+    bea: BEA, session: FakeSession, encoding: str
+) -> None:
+    """This function checks that accented letters survive in an answer that is not UTF-8."""
+    row = _county("48301", "5") | {"GeoName": "Peña\u2019s County"}
+    body = {"BEAAPI": {"Results": {"Data": [row]}}}
+    resp = _response(json.dumps(body, ensure_ascii=False).encode(encoding))
+    resp.encoding = "utf-8"  # what requests picks for application/json
+    session.queue = [resp]
+    frame = bea.regional("CAINC5N", 500, "48301", 2023)
+    assert frame["GeoName"].tolist() == ["Peña\u2019s County"]
 
 
 def test_as_polars(bea: BEA) -> None:
@@ -512,7 +631,7 @@ def test_update_csv_refuses_other_shape(bea: BEA, tmp_path: Path) -> None:
 
 def test_update_csv_empty_fetch(bea: BEA, session: FakeSession, tmp_path: Path) -> None:
     """This function checks that when nothing is fetched, no file is written."""
-    session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {}}}
+    session.overrides["data_nipa_t10101.json"] = {"BEAAPI": {"Results": {"Data": []}}}
     path = tmp_path / "none.csv"
     assert bea.update_csv(path, "NIPA", TableName="T10101", Year=2024).empty
     assert not path.exists()
@@ -531,6 +650,27 @@ def test_new_observations(bea: BEA, session: FakeSession) -> None:
     session.overrides["data_nipa_t10101.json"] = revised
     assert len(bea.new_observations(have, "NIPA", **args)) == 1
     assert bea.new_observations(have, "NIPA", include_revisions=False, **args).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_from_an_empty_frame(bea: BEA, *, tidy: bool) -> None:
+    """This function checks that against a frame without rows or columns everything is new."""
+    args: dict[str, Any] = {"TableName": "T10101", "Year": 2024, "tidy": tidy}
+    fetched = bea.get_data("NIPA", **args)
+    assert len(bea.new_observations(pd.DataFrame(), "NIPA", **args)) == len(fetched)
+
+
+@pytest.mark.parametrize("name", ["x.xlsx", "x.parquet", "x.json"])
+def test_update_csv_refuses_other_formats(
+    bea: BEA, session: FakeSession, tmp_path: Path, name: str
+) -> None:
+    """This function checks that a stored file that is not a CSV raises before the request."""
+    path = tmp_path / name
+    path.write_bytes(b"\x9b not a CSV")
+    with pytest.raises(ValueError, match="updates CSV files"):
+        bea.update_csv(path, "NIPA", TableName="T10101", Year=2024)
+    assert not session.calls
+    assert path.read_bytes() == b"\x9b not a CSV"
 
 
 def _mne(value: str, **over: str | None) -> dict[str, str | None]:
@@ -673,6 +813,270 @@ def test_update_csv_keeps_rows_only_the_layout_tells_apart(
     assert len(pd.read_csv(path)) == 2
     _answer(session, *rows)
     assert bea.update_csv(path, "MNE", tidy=tidy).empty
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_repairs_withheld_cells_stored_as_zero(
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that zeros 0.3.0 stored for withheld cells go, also outside the request."""
+    path = tmp_path / "county.csv"
+    value = "value" if tidy else "DataValue"
+    args: dict[str, Any] = {"TableName": "CAINC5N", "LineCode": 500, "tidy": tidy}
+    rows = [
+        _county("48301", "0", "(D)", "2019"),
+        _county("48301", "0", "(D)", "2023"),
+        _county("48307", "0", " ", "2019"),
+        _county("48309", "0", "(L)", "2019"),
+    ]
+    _answer(session, *rows)
+    old = bea.get_data("Regional", **args)
+    old[value] = 0.0
+    old["flag"] = pd.NA
+    old.to_csv(path, index=False)
+    _answer(session, rows[1])
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        changed = bea.update_csv(path, "Regional", Year=2023, **args)
+    assert changed["flag"].tolist() == ["(D)"]
+    assert "1 value(s) that BEA withholds" in caplog.text
+    stored = pd.read_csv(path)
+    hidden = stored["flag"].eq("(D)")
+    assert hidden.sum() == 2
+    assert stored.loc[hidden, value].isna().all()
+    assert stored.loc[~hidden, value].tolist() == [0.0, 0.0]
+    written = path.read_bytes()
+    _answer(session, rows[1])
+    assert bea.update_csv(path, "Regional", Year=2023, **args).empty
+    assert path.read_bytes() == written
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_keeps_a_line_that_two_tables_share(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a series on the same line of two tables stays in both."""
+    path = tmp_path / "nipa.csv"
+    table = "table_name" if tidy else "TableName"
+    first = [_nipa("T10105", "GDP", "1", "100"), _nipa("T10105", "PCE", "2", "60")]
+    second = [_nipa("T10705", "GDP", "1", "100"), _nipa("T10705", "GNP", "4", "101")]
+    for rows in (first, second, first):
+        _answer(session, *rows)
+        bea.update_csv(path, "NIPA", tidy=tidy)
+    assert pd.read_csv(path)[table].tolist() == ["T10105"] * 2 + ["T10705"] * 2
+    # 0.3.0 left the shared line under the table updated last: the next update
+    # of the other table brings it back.
+    damaged = pd.read_csv(path, dtype=str).iloc[1:]
+    damaged.to_csv(path, index=False)
+    _answer(session, *first)
+    assert len(bea.update_csv(path, "NIPA", tidy=tidy)) == 1
+    assert len(pd.read_csv(path)) == 4
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_follows_a_series_to_its_new_line(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that series whose line moved, one of them on two lines, are not stored twice."""
+    path = tmp_path / "nipa.csv"
+    line, series, value = (
+        ("line_number", "variable", "value")
+        if tidy
+        else ("LineNumber", "SeriesCode", "DataValue")
+    )
+    _answer(
+        session,
+        _nipa("T50405", "HEALTH", "5", "49", "2022"),
+        _nipa("T50405", "HEALTH", "5", "50"),
+        _nipa("T50405", "SHOPS", "9", "20"),
+        _nipa("T50405", "SHOPS", "14", "20"),
+        _nipa("T50405", "GONE", "15", "3"),
+    )
+    bea.update_csv(path, "NIPA", tidy=tidy)
+    after = [
+        _nipa("T50405", "CENTERS", "5", "30"),
+        _nipa("T50405", "HEALTH", "7", "50"),
+        _nipa("T50405", "SHOPS", "9", "21"),
+        _nipa("T50405", "SHOPS", "16", "21"),
+    ]
+    _answer(session, *after)
+    changed = bea.update_csv(path, "NIPA", tidy=tidy)
+    assert sorted(changed[series]) == ["CENTERS", "SHOPS", "SHOPS"]
+    stored = pd.read_csv(path)[[series, line, value]]
+    assert sorted(map(tuple, stored.to_numpy().tolist())) == [
+        ("CENTERS", 5, 30.0),
+        ("GONE", 15, 3.0),  # no longer in the table: kept
+        ("HEALTH", 5, 49.0),  # 2022, not fetched
+        ("HEALTH", 7, 50.0),
+        ("SHOPS", 9, 21.0),
+        ("SHOPS", 16, 21.0),
+    ]
+    written = path.read_bytes()
+    _answer(session, *after)
+    assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    assert path.read_bytes() == written
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_moved_line_stored_twice_is_cleaned(
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that only the fetched line of a series stays, and that a warning says so."""
+    path = tmp_path / "nipa.csv"
+    _answer(
+        session,
+        _nipa("T50405", "HEALTH", "5", "50"),
+        _nipa("T50405", "HEALTH", "7", "52"),
+    )
+    bea.get_data("NIPA", tidy=tidy).to_csv(path, index=False)
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        assert bea.update_csv(path, "NIPA", tidy=tidy).empty
+    assert f"{path}: removing 1 stored row(s)" in caplog.text
+    assert "T50405, 5, A, HEALTH" in caplog.text or "HEALTH, 5, 2023" in caplog.text
+    stored = pd.read_csv(path)
+    assert stored["line_number" if tidy else "LineNumber"].tolist() == [7]
+    assert stored["value" if tidy else "DataValue"].tolist() == [52.0]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_new_observations_of_a_moved_line(
+    bea: BEA, session: FakeSession, *, tidy: bool
+) -> None:
+    """This function checks that a moved line is not a new row, and is a revision only with a new value."""
+    _answer(session, _nipa("T50405", "HEALTH", "5", "50"))
+    have = bea.get_data("NIPA", tidy=tidy)
+    _answer(session, _nipa("T50405", "HEALTH", "7", "50"))
+    assert bea.new_observations(have, "NIPA", tidy=tidy).empty
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    assert len(bea.new_observations(have, "NIPA", tidy=tidy)) == 1
+    _answer(session, _nipa("T50405", "HEALTH", "7", "52"))
+    assert bea.new_observations(have, "NIPA", tidy=tidy, include_revisions=False).empty
+
+
+@pytest.mark.parametrize("notes", [(None, "*"), ("*", None), (None, None)])
+def test_update_csv_when_a_note_appears_or_disappears(
+    bea: BEA, session: FakeSession, tmp_path: Path, notes: tuple[str | None, str | None]
+) -> None:
+    """This function checks that rows with and without a note go into one file."""
+    path = tmp_path / "county.csv"
+    for year, note in zip(("2023", "2024"), notes, strict=True):
+        _answer(session, _county("48301", "5", note, year))
+        assert len(bea.update_csv(path, "Regional", Year=year)) == 1
+    stored = pd.read_csv(path)
+    assert stored["TimePeriod"].tolist() == [2023, 2024]
+    assert stored["NoteRef"].fillna("").tolist() == [note or "" for note in notes]
+
+
+def test_update_csv_file_without_a_note_column(
+    bea: BEA, session: FakeSession, tmp_path: Path
+) -> None:
+    """This function checks that a file 0.3.0 wrote without NoteRef gets an empty one."""
+    path = tmp_path / "county.csv"
+    _answer(session, _county("48301", "5"))
+    old = bea.regional("CAINC5N", 500, "48301", 2023)
+    old.drop(columns="NoteRef", errors="ignore").to_csv(path, index=False)
+    _answer(session, _county("48301", "0", "(D)", "2024"))
+    assert len(bea.update_csv(path, "Regional", Year=2024)) == 1
+    stored = pd.read_csv(path)
+    assert stored["NoteRef"].fillna("").tolist() == ["", "(D)"]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_keeps_mne_selections_apart(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that two directions, or two ownership levels, are different rows of one file."""
+    path = tmp_path / "mne.csv"
+    value = "value" if tidy else "DataValue"
+    selections: list[tuple[str, dict[str, Any]]] = [
+        ("5", {"DirectionOfInvestment": "Inward", "OwnershipLevel": 0}),
+        ("7", {"DirectionOfInvestment": "Outward", "OwnershipLevel": 0}),
+        ("9", {"DirectionOfInvestment": "Outward", "OwnershipLevel": 1}),
+        ("6", {"directionofinvestment": "inward", "ownershiplevel": "0"}),
+    ]
+    for number, selection in selections:
+        _answer(session, _mne(number))
+        bea.update_csv(path, "MNE", tidy=tidy, **selection)
+    stored = pd.read_csv(path)
+    direction, level = (
+        ("direction_of_investment", "ownership_level")
+        if tidy
+        else ("DirectionOfInvestment", "OwnershipLevel")
+    )
+    assert stored[[direction, level, value]].to_numpy().tolist() == [
+        ["inward", 0, 6.0],
+        ["outward", 0, 7.0],
+        ["outward", 1, 9.0],
+    ]
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_mne_file_without_the_selection(
+    bea: BEA,
+    session: FakeSession,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    tidy: bool,
+) -> None:
+    """This function checks that a file of 0.3.0, which names no selection, updates with a warning."""
+    path = tmp_path / "mne.csv"
+    _answer(session, _mne("5"))
+    frame = bea.get_data("MNE", tidy=tidy)
+    added = [
+        "DirectionOfInvestment",
+        "Classification",
+        "OwnershipLevel",
+        "NonbankAffiliatesOnly",
+        "direction_of_investment",
+        "classification",
+        "ownership_level",
+        "nonbank_affiliates_only",
+        "NoteRef",
+    ]
+    old = frame.drop(columns=[c for c in added if c in frame.columns])
+    old.to_csv(path, index=False)
+    _answer(session, _mne("6"), _mne("7", Year="2013"))
+    with caplog.at_level(logging.WARNING, logger="pybea"):
+        changed = bea.update_csv(path, "MNE", tidy=tidy, DirectionOfInvestment="Inward")
+    assert len(changed) == 2
+    assert "does not say which" in caplog.text
+    stored = pd.read_csv(path)
+    assert stored["value" if tidy else "DataValue"].tolist() == [6.0, 7.0]
+    assert not {"DirectionOfInvestment", "direction_of_investment"} & set(stored)
+    _answer(session, _mne("6"), _mne("8", Year="2013"))
+    new = bea.new_observations(path, "MNE", tidy=tidy, DirectionOfInvestment="Inward")
+    assert len(new) == 1
+
+
+@pytest.mark.parametrize("tidy", [False, True])
+def test_update_csv_restores_a_misread_name(
+    bea: BEA, session: FakeSession, tmp_path: Path, *, tidy: bool
+) -> None:
+    """This function checks that a name 0.3.0 misread, which is part of the key, does not add a row."""
+    path = tmp_path / "mne.csv"
+    column = "row" if tidy else "Row"
+    _answer(session, _mne("5", Row="Peña"), _mne("9", Row="Peru", RowCode="101"))
+    old = bea.get_data("MNE", tidy=tidy)
+    old[column] = old[column].str.replace("ñ", "\ufffd")
+    old.to_csv(path, index=False)
+    _answer(session, _mne("5", Row="Peña"))
+    assert bea.new_observations(path, "MNE", tidy=tidy).empty
+    _answer(session, _mne("6", Row="Peña"))
+    assert len(bea.update_csv(path, "MNE", tidy=tidy)) == 1
+    stored = pd.read_csv(path)
+    assert stored[column].tolist() == ["Peru", "Peña"]
+    assert stored["value" if tidy else "DataValue"].tolist() == [9.0, 6.0]
 
 
 # --------------------------------------------------------------------------- #

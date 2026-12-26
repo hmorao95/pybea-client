@@ -19,7 +19,8 @@ A small, typed Python wrapper for the U.S. Bureau of Economic Analysis (BEA)
 [Data API](https://apps.bea.gov/api/): the National Income and Product
 Accounts (NIPA), GDP by industry, the regional accounts, international
 transactions (ITA), the international investment position (IIP), trade in
-services and every other BEA dataset, as pandas or polars DataFrames.
+services and every other BEA dataset with data rows, as pandas or polars
+DataFrames.
 
 This product uses the Bureau of Economic Analysis (BEA) Data API but is not
 endorsed or certified by BEA.
@@ -33,7 +34,9 @@ endorsed or certified by BEA.
   with comma thousands into floats, and markers such as `(D)` or `(NA)` into
   NaN with the marker kept in a `flag` column.
 - Turns BEA's error objects (sent in the JSON body, sometimes with HTTP 200)
-  into a clear `BEAError`.
+  into a clear `BEAError`, and raises one for an answer with neither data nor an
+  error message, such as that of `APIDatasetMetaData`, which this package does
+  not read.
 - Keeps within BEA's per-minute limits on requests, data and errors, so a
   script never trips BEA's lockout (see Request limits).
 - Exports to CSV, Excel, Parquet or JSON, and keeps a long CSV current with
@@ -101,7 +104,9 @@ bea.to_csv("gdp.csv", "NIPA", TableName="T10101", Frequency="Q", Year=2024)
 bea.update_csv("gdp.csv", "NIPA", TableName="T10101", Frequency="Q", Year=2024)
 ```
 
-Several values can be a list (sent comma-joined) or a comma-separated string.
+Several values can be a list, a set, a NumPy array, a pandas Series or another
+collection (sent comma-joined) or a comma-separated string; an empty collection
+raises `ValueError`.
 A helper's `None` arguments are not sent, so BEA's defaults apply.
 
 ### Default shape
@@ -109,16 +114,21 @@ A helper's `None` arguments are not sent, so BEA's defaults apply.
 `get_data` and the helpers keep BEA's columns as they come (`TableName`,
 `SeriesCode`, `LineNumber`, `LineDescription`, `TimePeriod`, `METRIC_NAME`,
 `CL_UNIT`, `UNIT_MULT`, `DataValue`, `NoteRef` for NIPA; other datasets have
-their own), with three changes:
+their own), with four changes:
 
 - a parsed `date` column first: the first day of the period (`2024Q3` gives
   1 July 2024, `2024M07` 1 July 2024, `2024` 1 January 2024). GDPbyIndustry
   rows carry `Year` and `Quarter` (`I` to `IV`) instead of `TimePeriod`;
 - `DataValue` as float64, with comma thousands parsed (`"24,563,101"`), and a
   `flag` column after it holding the marker where the value is not a number:
-  `(D)` (suppressed), `(NA)` (not available), `(NM)`, `...` and so on. A blank
-  value is NaN with no flag;
-- `UNIT_MULT` as an integer.
+  `(D)` (suppressed), `(NA)` (not available), `(NM)`, `...` and so on. The
+  regional tables send such a cell as `0` with the marker in `NoteRef`: it is
+  NaN with the marker in `flag` too. A `0` with `(L)`, BEA's marker of a small
+  amount, stays 0 (the marker is in `NoteRef`). A blank value without a marker
+  is NaN with no flag;
+- `UNIT_MULT` as an integer;
+- `NoteRef` always there: BEA leaves it out when no row of the answer has a
+  note, and it is then empty.
 
 The footnotes come in `frame.attrs["notes"]`, a dict of `NoteRef` to text
 (for NIPA, the table title and revision date).
@@ -129,6 +139,13 @@ is **not applied**. A NIPA value of `24563101` with `UNIT_MULT` 6 is
 24,563,101 million dollars; multiply by `10 ** UNIT_MULT` for dollars. Keeping
 the published numbers avoids float noise and keeps them comparable with BEA's
 tables.
+
+**Multinationals and direct investment (`MNE`).** BEA's rows do not say whether
+they are inward or outward, for majority-owned or all affiliates, or by the
+country of the parent or of the ultimate owner. The frame therefore repeats what
+was asked for, in lower case, in four more columns:
+`DirectionOfInvestment`, `Classification`, `OwnershipLevel` and
+`NonbankAffiliatesOnly` (empty for a parameter that was not given).
 
 ### Tidy output
 
@@ -224,17 +241,34 @@ BEA also asks users to:
 `update_csv(path, dataset, **params)` (CLI `update-csv`) writes the whole
 extract on the first run. Later runs upsert on the row key: BEA's code and
 period columns in the default shape, or the dimensions, `variable` and `date`
-in the tidy shape. New rows are added, revised values (and flags) overwritten,
+in the tidy shape, the table code included, so one file can hold several tables.
+New rows are added, revised values (and flags) overwritten,
 and stored rows that the fetch no longer covers kept. Labels such as
 `LineDescription` are compared, not keyed, since BEA rewords them; so is MNE's
 `DataValueUnformatted`, which repeats the value. MNE's two display orders are
-left out of the key too, unless rows cannot be told apart without them. The update
-is wrapkit's `update_frame`: the file is sorted by the key (`date` last in the
-tidy shape) and has the same bytes on every run. Use the same `tidy` setting
-on every run: a stored file of the other shape raises
+left out of the key too, unless rows cannot be told apart without them. When BEA
+adds a line to a national accounts or fixed assets table, the stored series below
+it take their new `LineNumber` in the periods the request covers, and a stored
+line the table no longer has for a series is removed there, with a warning in the
+log. The update is wrapkit's `update_frame`: the file is sorted by the key
+(`date` last in the tidy shape) and has the same bytes on every run. Use the same
+`tidy` setting on every run: a stored file of the other shape raises
 `wrapkit.incremental.SchemaChangeError` instead of mixing rows.
 `new_observations(existing, dataset,
-**params)` returns the new and revised rows without writing a file.
+**params)` returns the new and revised rows without writing a file; what
+`update_csv` corrects or removes among the stored rows is in its log only.
+
+One MNE file can hold several selections (direction, classification, ownership
+level, affiliates), since its rows name them. A file from version 0.3.0 or
+earlier does not: `update_csv` still updates it, without those columns and with
+a warning, so use it for one selection only, or delete it and fetch it again.
+
+Up to version 0.3.0, a regional cell that BEA withholds was stored as 0 with an
+empty flag. The next `update_csv` of such a CSV makes every one of them missing,
+with the marker in the flag column, also in the rows the request does not cover;
+a warning in the log counts those.
+The [changelog](https://github.com/hmorao95/pybea-client/blob/main/CHANGELOG.md)
+shows how to find and correct them in any file without a new request.
 
 Up to version 0.2.0, `update_csv` stored a revised MNE value as a second row.
 The next update of such a file replaces both rows with the fetched one if the
