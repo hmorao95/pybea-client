@@ -45,6 +45,7 @@ Example:
 from __future__ import annotations  # For postponed evaluation of annotations
 
 import collections  # For the rolling windows of bytes and errors
+import json  # For the way an answer writes a line break inside a key
 import os  # For the BEA_API_KEY environment variable
 import threading  # For guarding the shared byte and error windows
 import time  # For the clock of the rolling windows
@@ -330,8 +331,9 @@ class BEA(BaseClient):
     Args:
         api_key (str | None): The 36-character BEA UserID. When omitted the
             ``BEA_API_KEY`` environment variable is used; without either,
-            calls that hit the network raise :class:`ValueError`. Register
-            for a free key at https://apps.bea.gov/API/signup/.
+            calls that hit the network raise :class:`ValueError`. A client
+            that replays a wrapkit snapshot needs none. Register for a free
+            key at https://apps.bea.gov/API/signup/.
         timeout (float): Per-request timeout in seconds.
         requests_per_second (float | None): The rate of requests, at most
             that of :data:`BEA_LIMIT` (100 a minute); ``None`` (the default)
@@ -386,8 +388,12 @@ class BEA(BaseClient):
             session=session,
             throttle=_BEAThrottle(requests_per_second, self._meter),
         )
-        # BEA echoes the key upper-cased in the Request block of its answers.
-        self._register_secret(self._api_key.upper() if self._api_key else None)
+        # BEA echoes the key upper-cased in the Request block of its answers,
+        # and JSON writes a line break or a tab inside a key as an escape.
+        if self._api_key:
+            for spelling in (self._api_key, self._api_key.upper()):
+                self._register_secret(spelling)
+                self._register_secret(json.dumps(spelling)[1:-1])
         if session is None:
             self.session.headers["User-Agent"] = self.user_agent
         # In-memory memo of metadata answers for the life of this client.
@@ -412,7 +418,9 @@ class BEA(BaseClient):
         """
         This method returns the UserID: ``api_key``, else ``BEA_API_KEY``, else ``None``.
 
-        An empty ``api_key`` reads the environment too.
+        Blanks and line breaks around the key are removed: a key read from a
+        file often ends with one. An empty or blank ``api_key`` reads the
+        environment too.
 
         Args:
             api_key (str | None): The ``api_key`` given to the constructor.
@@ -420,7 +428,8 @@ class BEA(BaseClient):
         Returns:
             str | None: The UserID, or ``None`` when there is none.
         """
-        return api_key or os.environ.get(_ENV_KEY) or None
+        given = (api_key or "").strip()
+        return given or os.environ.get(_ENV_KEY, "").strip() or None
 
     @override
     def _user_agent(self) -> str:
@@ -489,14 +498,18 @@ class BEA(BaseClient):
                 )
             raise BEAError(self._mask(msg), code, status)
         if status >= _HTTP_ERROR:
+            reason = None
             try:
                 resp.raise_for_status()
             except requests.HTTPError as exc:
-                # Its message quotes the URL, key included; leave the original
-                # out of the traceback.
-                raise requests.HTTPError(self._mask(str(exc))) from None
+                reason = self._mask(str(exc))
+            # The original quotes the URL, key included. Raised outside the
+            # except block, the new error does not carry it as __context__.
+            if reason is not None:
+                raise requests.HTTPError(reason)
         if payload is None:
-            snippet = self._mask(resp.text.strip()[:120])
+            # Masked before it is cut: the start of a key cut in two would show.
+            snippet = self._mask(resp.text).strip()[:120]
             msg = (
                 f"BEA answered something that is not JSON (HTTP {status}): {snippet!r}"
             )
@@ -519,9 +532,10 @@ class BEA(BaseClient):
             list[tuple[str, str]]: The parameters.
 
         Raises:
-            ValueError: If no key is configured.
+            ValueError: If no key is configured, unless a snapshot is replayed
+                (which sends nothing).
         """
-        if not self._api_key:
+        if self._api_key is None and not self._replaying:
             msg = (
                 "No BEA API key configured. Pass api_key=... or set the "
                 f"{_ENV_KEY} environment variable. Register for a free key at "
@@ -529,7 +543,7 @@ class BEA(BaseClient):
             )
             raise ValueError(msg)
         return [
-            ("UserID", self._api_key),
+            ("UserID", self._require_key()),
             ("method", method),
             ("ResultFormat", "JSON"),
             *extra,

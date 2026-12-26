@@ -39,7 +39,7 @@ Layout:
 - `outputs/`: default destination for CLI extracts (contents gitignored).
 
 Shared plumbing comes from [`wrapkit`](https://github.com/hmorao95/wrapkit),
-a PyPI dependency (`wrapkit>=0.11,<0.12`): logging and redaction, the throttle and
+a PyPI dependency (`wrapkit>=0.11.3,<0.12`): logging and redaction, the throttle and
 `RateLimit`, retries, the tidy frame and polars conversion, period parsing, the
 incremental helpers, the file writer and the Fire helpers. `BEA` subclasses
 `wrapkit.client.BaseClient`, which owns the session (`close`, `with`), the
@@ -176,9 +176,12 @@ Everything else below is from the guide only.
   a secret: never log it, print it or write it to a file. The request line
   leaves the `key_params` out; BaseClient's `RedactFilter(_KEY_PARAMS)` on the
   package and HTTP loggers masks it as a safety net; transport errors are
-  re-raised (same type) with the key masked and `from None`; BEA error
-  messages and non-JSON snippets are masked with `_mask`; `repr(BEA())` only
-  says whether a key is set. Tests cover each of these; keep them.
+  re-raised (same type) with the key masked and `from None`; an HTTP error is
+  raised after the `except` block has ended, so that the original, with the key
+  in its URL, is not attached as `__context__`; BEA error
+  messages and non-JSON snippets are masked with `_mask`, before they are cut;
+  `repr(BEA())` only says whether a key is set. Tests cover each of these; keep
+  them.
 - **No response cache**: nothing is stored on disk; every call goes to the
   API. The only memo is the per-client, in-memory metadata (`_memo`).
 - **Terms**: keep BEA's notice ("This product uses the Bureau of Economic

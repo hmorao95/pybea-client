@@ -48,6 +48,67 @@ def test_missing_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         BEA(session=FakeSession()).datasets()
 
 
+def test_snapshot_is_replayed_without_a_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a snapshot recorded with a key is read back without one, and nothing is sent."""
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "record")
+    recorded = BEA(session=FakeSession()).datasets()
+    assert not recorded.empty
+
+    monkeypatch.delenv("BEA_API_KEY")
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "replay")
+    session = FakeSession()
+    bea = BEA(session=session)
+    pd.testing.assert_frame_equal(bea.datasets(), recorded)
+    with pytest.raises(LookupError):  # Not recorded: refused, not asked for.
+        bea.parameters("Regional")
+
+    # A client that sends requests, or records them, still needs the key.
+    for mode in ("record", "off"):
+        monkeypatch.setenv("WRAPKIT_SNAPSHOT", mode)
+        with pytest.raises(ValueError, match=r"^No BEA API key configured\."):
+            BEA(session=session).datasets()
+    assert session.calls == []
+
+
+def test_key_is_sent_without_the_blanks_around_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """This function checks that a key read together with its line break is sent, and masked, without it."""
+    session = FakeSession()
+    client_ = BEA(api_key=f" {KEY}\r\n", session=session)
+    client_.datasets()
+    monkeypatch.setenv("BEA_API_KEY", f"{KEY}\n")
+    BEA(session=session).datasets()
+    assert [call["UserID"] for call in session.calls] == [KEY, KEY]
+    assert client_._mask(f"{KEY} {KEY.upper()}") == "*** ***"
+
+    # Blanks alone are no key: the environment is read, as for an empty one.
+    assert "key=set" in repr(BEA(api_key=" \n"))
+    monkeypatch.setenv("BEA_API_KEY", " \n")
+    assert "key=missing" in repr(BEA())
+
+
+def test_key_with_a_line_break_inside_stays_out_of_a_snapshot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """This function checks that a key read from two lines is masked where BEA's answer repeats it."""
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT_DIR", str(tmp_path))
+    monkeypatch.setenv("WRAPKIT_SNAPSHOT", "record")
+    key = f"{KEY}\nsecond-line"
+    answer = _load("datasets.json")
+    answer["BEAAPI"]["Request"] = {"ParameterValue": [key, key.upper()]}
+    session = FakeSession()
+    session.queue = [_response(json.dumps(answer))]
+    BEA(api_key=key, session=session).datasets()
+    stored = b"".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
+    assert b"***" in stored
+    assert KEY.upper().encode() not in stored.upper()
+    assert b"SECOND-LINE" not in stored.upper()
+
+
 def test_key_from_environment_is_sent_first(bea: BEA, session: FakeSession) -> None:
     """This function checks that the key comes from BEA_API_KEY and travels as UserID with JSON format."""
     bea.datasets()
@@ -493,6 +554,29 @@ def test_http_error_without_bea_error(bea: BEA, session: FakeSession) -> None:
     with pytest.raises(requests.HTTPError) as info:
         bea.datasets()
     assert KEY not in str(info.value)
+
+
+def test_key_cut_in_two_is_masked(bea: BEA, session: FakeSession) -> None:
+    """This function checks that the text quoted from an answer that is not JSON shows no part of the key."""
+    session.queue = [_response("x" * 100 + KEY)]
+    with pytest.raises(BEAError, match="is not JSON") as info:
+        bea.datasets()
+    assert "x***" in str(info.value)
+    assert KEY[:8] not in str(info.value)
+
+
+def test_http_error_does_not_lead_to_the_key(bea: BEA, session: FakeSession) -> None:
+    """This function checks that nothing attached to the error holds the address with the key."""
+    answer = _response("not found", 404)
+    answer.url = f"https://apps.bea.gov/api/data?UserID={KEY}"
+    session.queue = [answer]
+    with pytest.raises(requests.HTTPError, match=r"UserID=\*\*\*") as info:
+        bea.datasets()
+    error = info.value
+    assert error.__cause__ is None
+    assert error.__context__ is None
+    assert error.request is None
+    assert error.response is None
 
 
 # --------------------------------------------------------------------------- #

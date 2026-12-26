@@ -46,7 +46,11 @@ You need a free BEA UserID (a 36-character key): register with your e-mail
 address at <https://apps.bea.gov/API/signup/>. The wrapper reads it from the
 `BEA_API_KEY` environment variable (or a constructor argument). The key travels
 in the query string, so it is masked as `***` in every log line, error message
-and `repr`.
+and `repr`. Only a client that replays a
+[wrapkit](https://github.com/hmorao95/wrapkit) snapshot (`WRAPKIT_SNAPSHOT=replay`
+and the folder in `WRAPKIT_SNAPSHOT_DIR`) needs no key, since it sends no request.
+BEA repeats the key in its answers. The package requires wrapkit 0.11.3 or
+later, which masks it there; earlier versions stored it in the snapshot.
 
 ## Install
 

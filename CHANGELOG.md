@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Require wrapkit 0.11.3 or later (`wrapkit>=0.11.3,<0.12`; it was `>=0.11`).
+  Earlier versions store BEA's answers, and the key that BEA repeats in them,
+  unmasked in a snapshot. pip kept such a version when only this package was
+  upgraded.
+
+### Fixed
+
+- A client that replays a wrapkit snapshot (`WRAPKIT_SNAPSHOT=replay`) needs no
+  API key. It stopped with "No BEA API key configured", although a replay sends
+  nothing, so a reader who had the snapshot of a data build still had to
+  register for a key. Without a snapshot, or while one is recorded, a missing
+  key gives the same error as before.
+- Blanks and line breaks around the key are removed, from the argument and from
+  `BEA_API_KEY`. A key read from a file together with its line break was sent
+  with it, and was not masked where BEA repeats it in its answer. A key with a
+  line break inside is masked there too. A key of blanks only counts as none.
+- An HTTP error no longer carries the key. The text of the
+  `requests.HTTPError` was masked, but the original error, with the full address
+  and the key in it, stayed attached as `__context__`, so a program that stores
+  or sends errors with their context passed the key on.
+- The error for an answer that is not JSON quotes its first 120 characters. A
+  key that ran over that limit was cut before it was masked, and its first part
+  showed.
+
+**Check your snapshots before you pass them on.** BEA repeats the key in its
+answers, and a snapshot stores the answers. Two kinds of snapshot hold the key:
+those recorded with wrapkit 0.11.2 or earlier (`pip show wrapkit` gives the
+version), whatever the key looked like, and those recorded with a key that had a
+line break at its end or inside. This lists the files that hold the key and does
+not print it (set `BEA_API_KEY` to the key used for the recording, and replace
+`snapshot` by your folder):
+
+```python
+import os
+from pathlib import Path
+
+key = os.environ["BEA_API_KEY"].split()[0].upper().encode()
+for file in Path("snapshot").rglob("*"):
+    if file.is_file() and key in file.read_bytes().upper():
+        print(file)
+```
+
+If it lists a file, delete the folder and record the snapshot again with this
+version, which installs wrapkit 0.11.3 or later. Recording into the same folder
+does not help: the old files stay in it. If the snapshot was already passed on,
+register for a new key and stop using the old one.
+
 ## [0.4.0] - 2026-12-26
 
 ### Fixed
