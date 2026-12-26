@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- A client that replays a wrapkit snapshot (`WRAPKIT_SNAPSHOT=replay`) needs no
+  API key. It stopped with "No BEA API key configured", although a replay sends
+  nothing, so a reader who had the snapshot of a data build still had to
+  register for a key. Without a snapshot, or while one is recorded, a missing
+  key gives the same error as before.
+- Blanks and line breaks around the key are removed, from the argument and from
+  `BEA_API_KEY`. A key read from a file together with its line break was sent
+  with it, and was not masked where BEA repeats it in its answer. A snapshot
+  recorded with such a key can hold the key: record it again before passing it
+  on. A key of blanks only counts as none.
+- An HTTP error no longer carries the key. The text of the
+  `requests.HTTPError` was masked, but the original error, with the full address
+  and the key in it, stayed attached as `__context__`, so a program that stores
+  or sends errors with their context passed the key on.
+
 ## [0.4.0] - 2026-12-26
 
 ### Fixed

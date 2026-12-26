@@ -330,8 +330,9 @@ class BEA(BaseClient):
     Args:
         api_key (str | None): The 36-character BEA UserID. When omitted the
             ``BEA_API_KEY`` environment variable is used; without either,
-            calls that hit the network raise :class:`ValueError`. Register
-            for a free key at https://apps.bea.gov/API/signup/.
+            calls that hit the network raise :class:`ValueError`. A client
+            that replays a wrapkit snapshot needs none. Register for a free
+            key at https://apps.bea.gov/API/signup/.
         timeout (float): Per-request timeout in seconds.
         requests_per_second (float | None): The rate of requests, at most
             that of :data:`BEA_LIMIT` (100 a minute); ``None`` (the default)
@@ -412,7 +413,9 @@ class BEA(BaseClient):
         """
         This method returns the UserID: ``api_key``, else ``BEA_API_KEY``, else ``None``.
 
-        An empty ``api_key`` reads the environment too.
+        Blanks and line breaks around the key are removed: a key read from a
+        file often ends with one. An empty or blank ``api_key`` reads the
+        environment too.
 
         Args:
             api_key (str | None): The ``api_key`` given to the constructor.
@@ -420,7 +423,8 @@ class BEA(BaseClient):
         Returns:
             str | None: The UserID, or ``None`` when there is none.
         """
-        return api_key or os.environ.get(_ENV_KEY) or None
+        given = (api_key or "").strip()
+        return given or os.environ.get(_ENV_KEY, "").strip() or None
 
     @override
     def _user_agent(self) -> str:
@@ -489,12 +493,15 @@ class BEA(BaseClient):
                 )
             raise BEAError(self._mask(msg), code, status)
         if status >= _HTTP_ERROR:
+            reason = None
             try:
                 resp.raise_for_status()
             except requests.HTTPError as exc:
-                # Its message quotes the URL, key included; leave the original
-                # out of the traceback.
-                raise requests.HTTPError(self._mask(str(exc))) from None
+                reason = self._mask(str(exc))
+            # The original quotes the URL, key included. Raised outside the
+            # except block, the new error does not carry it as __context__.
+            if reason is not None:
+                raise requests.HTTPError(reason)
         if payload is None:
             snippet = self._mask(resp.text.strip()[:120])
             msg = (
@@ -519,9 +526,10 @@ class BEA(BaseClient):
             list[tuple[str, str]]: The parameters.
 
         Raises:
-            ValueError: If no key is configured.
+            ValueError: If no key is configured, unless a snapshot is replayed
+                (which sends nothing).
         """
-        if not self._api_key:
+        if self._api_key is None and not self._replaying:
             msg = (
                 "No BEA API key configured. Pass api_key=... or set the "
                 f"{_ENV_KEY} environment variable. Register for a free key at "
@@ -529,7 +537,7 @@ class BEA(BaseClient):
             )
             raise ValueError(msg)
         return [
-            ("UserID", self._api_key),
+            ("UserID", self._require_key()),
             ("method", method),
             ("ResultFormat", "JSON"),
             *extra,
