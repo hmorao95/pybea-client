@@ -1,6 +1,6 @@
 [project]
 name = "pybea-client"
-version = "0.4.0"
+version = "0.4.1"
 description = "Python wrapper for the U.S. Bureau of Economic Analysis (BEA) Data API: NIPA, GDP by industry, regional, international transactions, investment position and services trade data as tidy pandas or polars DataFrames."
 readme = "README.md"
 requires-python = ">=3.12"

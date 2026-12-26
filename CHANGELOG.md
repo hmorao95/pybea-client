@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26
+
 ### Changed
 
 - Require wrapkit 0.11.3 or later (`wrapkit>=0.11.3,<0.12`; it was `>=0.11`).
@@ -274,7 +276,8 @@ register for a new key and stop using the old one.
 - `bea` command line (python-fire), including `bea version` with BEA's
   notice.
 
-[Unreleased]: https://github.com/hmorao95/pybea-client/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/hmorao95/pybea-client/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/hmorao95/pybea-client/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/hmorao95/pybea-client/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/hmorao95/pybea-client/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/hmorao95/pybea-client/compare/v0.1.0...v0.2.0
