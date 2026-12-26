@@ -377,7 +377,7 @@ See `CHANGELOG.md` in the source distribution.
 If you use this wrapper in your work, please cite it (see
 `CITATION.cff` in the source distribution):
 
-> Morão, H. (2026). *pybea-client* (v0.4.0) [Software].
+> Morão, H. (2026). *pybea-client* (v0.4.1) [Software].
 > https://github.com/hmorao95/pybea-client
 
 Credit the data as set out in Data and terms.

@@ -46,7 +46,7 @@ from pybea.exceptions import BEAError, QuotaExhausted  # For re-exporting the ex
 from pybea.query import DATASETS  # For re-exporting the dataset names
 
 #: The package version (also in pyproject.toml and CITATION.cff).
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 __all__ = [
     "BASE_URL",
